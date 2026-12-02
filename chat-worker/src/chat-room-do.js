@@ -2,8 +2,13 @@
  * ChatRoomDO — Durable Object class for Pirchchat.
  *
  * One instance per room (created via idFromName(roomId)). Holds the
- * live WebSocket fan-out, a small in-memory history for reconnection,
- * and writes through to D1 for persistence.
+ * live WebSocket fan-out and writes through to D1 for persistence.
+ *
+ * WebSockets use the Hibernation API (`ctx.acceptWebSocket`). The object
+ * can be evicted while clients stay connected, so billable duration does
+ * not accrue between messages. In-memory fields reset on wake. Per-socket
+ * identity lives on the socket attachment. The room-row flag and the
+ * message rate window live in DO storage.
  *
  * Endpoints:
  *   WS /            — upgrade to WebSocket, send/receive live messages
@@ -12,9 +17,16 @@
  *                      verifies spam, persists, broadcasts
  */
 
-const HISTORY_LIMIT = 50;
-const RATE_LIMIT_PER_MIN = 12;
+export const HISTORY_LIMIT = 50;
+export const RATE_LIMIT_PER_MIN = 12;
 const MAX_JSON_BYTES = 16 * 1024;
+// Hibernation-era session caps. Numeric caps are NOT re-exported from the
+// worker entry (workerd rejects non-handler exports).
+export const MAX_ROOM_SESSIONS = 200;
+export const MAX_SESSIONS_PER_IP = 5;
+
+const ROOM_ROW_KEY = 'ensured_room';
+const RATE_WINDOW_KEY = 'message_times';
 
 // Enforce actual streamed bytes; Content-Length alone is not trustworthy.
 export async function readLimitedBody(request, maxBytes) {
@@ -93,14 +105,39 @@ function sanitizeBody(value) {
 }
 
 export class ChatRoomDO {
-  constructor(state, env) {
-    this.state = state;
+  constructor(ctx, env) {
+    // `ctx` is the DurableObjectState. Kept under this name so hibernation
+    // calls match `this.ctx.acceptWebSocket()`.
+    this.ctx = ctx;
     this.env = env;
-    this.sessions = [];
-    this.history = [];           // rolling in-memory cache
-    this.messageTimes = new Map(); // pubkey -> ms timestamps in last 60s (per-user rate limit)
+    this.history = [];
+    this.messageTimes = new Map();
+    this.rateWindowLoaded = false;
+    this.ensuredRoom = null;
     this.started = false;
     this.watchState = null;      // {url, kind, name, by_name, by_pubkey, ts}
+  }
+
+  storageApi() {
+    const storage = this.ctx && this.ctx.storage;
+    if (!storage || typeof storage.get !== 'function' || typeof storage.put !== 'function') return null;
+    return storage;
+  }
+
+  openSockets(except) {
+    if (!this.ctx || typeof this.ctx.getWebSockets !== 'function') return [];
+    return this.ctx.getWebSockets().filter((ws) => ws && ws !== except);
+  }
+
+  // Always fresh from D1 — a fresh tab on another device must see the
+  // latest messages even while this DO instance is warm (main's behavior,
+  // kept under hibernation; ensureStarted() only primes the cache).
+  async loadHistory() {
+    const roomId = this.ctx.id.toString();
+    const rows = await this.env.DB.prepare(
+      'SELECT id, author_name, author_pubkey, body_html, image_url, link_preview_json, topics, ts FROM messages WHERE room_id = ? ORDER BY ts DESC LIMIT ?'
+    ).bind(roomId, HISTORY_LIMIT).all();
+    return (rows.results || []).reverse();
   }
 
   async ensureStarted() {
@@ -109,11 +146,13 @@ export class ChatRoomDO {
     this.starting = (async () => {
     try {
       // Schema once per DO lifetime — watch_state lives alongside messages.
+      // .bind() is chained with no args to keep one uniform D1 call shape
+      // (every stub in the suite implements prepare→bind→run/all).
       await this.env.DB.prepare(
         'CREATE TABLE IF NOT EXISTS watch_state (room_id TEXT PRIMARY KEY, url TEXT, kind TEXT, name TEXT, by_name TEXT, by_pubkey TEXT, ts TEXT)'
-      ).run();
+      ).bind().run();
       // Preload recent messages from D1.
-      const roomId = this.state.id.toString();
+      const roomId = this.ctx.id.toString();
       const rows = await this.env.DB.prepare(
         'SELECT id, author_name, author_pubkey, body_html, image_url, link_preview_json, topics, ts FROM messages WHERE room_id = ? ORDER BY ts DESC LIMIT ?'
       ).bind(roomId, HISTORY_LIMIT).all();
@@ -124,12 +163,66 @@ export class ChatRoomDO {
     return this.starting;
   }
 
+  // One D1 INSERT OR IGNORE per room, then a DO-storage flag. Later connects
+  // and wakes read storage instead of writing to D1 again.
+  async ensureRoomRow(slug) {
+    if (!slug) return;
+    slug = String(slug).slice(0, 64);
+    if (this.ensuredRoom === slug) return;
+    const storage = this.storageApi();
+    if (storage) {
+      try {
+        const cached = await storage.get(ROOM_ROW_KEY);
+        if (cached === slug) {
+          this.ensuredRoom = slug;
+          return;
+        }
+      } catch (e) {}
+    }
+    try {
+      await this.env.DB.prepare(
+        'INSERT OR IGNORE INTO rooms (id, title) VALUES (?, ?)'
+      ).bind(slug, '#' + slug).run();
+    } catch (e) {
+      return;
+    }
+    this.ensuredRoom = slug;
+    if (storage) {
+      try { await storage.put(ROOM_ROW_KEY, slug); } catch (e) {}
+    }
+  }
+
+  sessionCapResponse(request) {
+    const rateKey = request.headers.get('CF-Connecting-IP') || 'anonymous';
+    const open = this.openSockets();
+    if (open.length >= MAX_ROOM_SESSIONS) {
+      return jsonResponse({ ok: false, error: 'room_full', limit: MAX_ROOM_SESSIONS }, 429);
+    }
+    const ipSessions = open.filter((ws) => attachmentOf(ws).rateKey === rateKey).length;
+    if (ipSessions >= MAX_SESSIONS_PER_IP) {
+      return jsonResponse({ ok: false, error: 'ip_session_cap', limit: MAX_SESSIONS_PER_IP }, 429);
+    }
+    return null;
+  }
+
   async fetch(request) {
-    try { await this.ensureStarted(); }
-    catch (e) { return jsonResponse({ ok: false, error: 'storage_unavailable' }, 503); }
+    await this.ensureRoomRow(request.headers.get('x-pirchchat-room'));
     const url = new URL(request.url);
     const path = url.pathname;
-    const roomId = this.state.id.toString();
+    const roomId = this.ctx.id.toString();
+
+    // Refuse a full room before the D1 history read. A rejected upgrade
+    // should not keep the object busy loading messages it will not send.
+    if (path === '/' || path === '') {
+      if (request.headers.get('upgrade') !== 'websocket') {
+        return new Response('Expected WebSocket', { status: 426 });
+      }
+      const capped = this.sessionCapResponse(request);
+      if (capped) return capped;
+    }
+
+    try { await this.ensureStarted(); }
+    catch (e) { return jsonResponse({ ok: false, error: 'storage_unavailable' }, 503); }
 
     if (path === '/' || path === '') {
       return this.handleWebSocket(request);
@@ -139,7 +232,7 @@ export class ChatRoomDO {
       const limit = Math.max(1, Math.min(Number(url.searchParams.get('limit')) || HISTORY_LIMIT, HISTORY_LIMIT));
       // Always read fresh from D1 for the GET endpoint, so a fresh tab on another device sees the latest.
       try {
-        const roomId = this.state.id.toString();
+        const roomId = this.ctx.id.toString();
         const rows = await this.env.DB.prepare(
           'SELECT id, author_name, author_pubkey, body_html, image_url, link_preview_json, topics, ts FROM messages WHERE room_id = ? ORDER BY ts DESC LIMIT ?'
         ).bind(roomId, limit).all();
@@ -173,7 +266,7 @@ export class ChatRoomDO {
             (body.note != null && (typeof body.note !== 'string' || body.note.length > 500))) {
           return jsonResponse({ ok: false, error: 'invalid_pin' }, 400);
         }
-        if (!this.allowMutation(request.headers.get('CF-Connecting-IP') || 'anonymous')) return jsonResponse({ ok: false, error: 'rate_limited' }, 429);
+        if (!(await this.allowMutation(request.headers.get('CF-Connecting-IP') || 'anonymous'))) return jsonResponse({ ok: false, error: 'rate_limited' }, 429);
         const id = crypto.randomUUID();
         const ts = Date.now();
         await this.env.DB.prepare(
@@ -212,7 +305,7 @@ export class ChatRoomDO {
       try {
         const body = await readJson(request);
         if (body.stop !== true) publicWatchUrl(body.url);
-        if (!this.allowMutation(request.headers.get('CF-Connecting-IP') || 'anonymous')) return jsonResponse({ ok: false, error: 'rate_limited' }, 429);
+        if (!(await this.allowMutation(request.headers.get('CF-Connecting-IP') || 'anonymous'))) return jsonResponse({ ok: false, error: 'rate_limited' }, 429);
         const stop = body.stop === true;
         if (stop) {
           // Clear watch state
@@ -248,37 +341,38 @@ export class ChatRoomDO {
     if (upgrade !== 'websocket') {
       return new Response('Expected WebSocket', { status: 426 });
     }
-    if (this.sessions.length >= 200) return jsonResponse({ ok: false, error: 'room_capacity' }, 429);
+    // Hibernation-era caps: room total + per-IP, read from live sockets.
+    const cap = this.sessionCapResponse(request);
+    if (cap) return cap;
+    await this.ensureStarted();
     const url = new URL(request.url);
+    const identity = (url.searchParams.get('nick') || 'guest').slice(0, 32);
+    const silent = url.searchParams.get('silent') === '1';
+    const rateKey = request.headers.get('CF-Connecting-IP') || 'anonymous';
+    const roomId = this.ctx.id.toString();
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
     const sessionId = crypto.randomUUID();
-    const identity = (url.searchParams.get('nick') || 'guest').slice(0, 32);
-    const silent = url.searchParams.get('silent') === '1';
-    const rateKey = request.headers.get('CF-Connecting-IP') || 'anonymous';
-    const roomId = this.state.id.toString();
 
-    // Standard Workers/DO WebSocket pattern: accept, then return a real
-    // 101 Response carrying the client end. No subprotocol header — the
-    // browser never negotiates one, and sending it breaks the handshake.
-    server.accept();
+    // Hibernation API. Calling accept() on the server socket would pin the
+    // object in memory for the life of the socket and bill duration.
+    server.serializeAttachment({
+      sessionId,
+      identity,
+      rateKey,
+      joinedAt: Date.now(),
+      silent,
+    });
+    this.ctx.acceptWebSocket(server);
     const response = new Response(null, { status: 101, webSocket: client });
 
     // Silent sessions listen for unread badges only: no join/leave noise to
     // other users, no presence entry, no history payload.
-    const session = { sessionId, identity, rateKey, ws: server, joinedAt: Date.now(), silent };
-    this.sessions.push(session);
-    if (!silent) this.broadcastPresence();
-
     if (!silent) {
+      this.broadcastPresence();
       try {
-        // Fresh from D1 (not the in-memory cache) so a purge or another
-        // device's writes are reflected on the next connection.
-        const rows = await this.env.DB.prepare(
-          'SELECT id, author_name, author_pubkey, body_html, image_url, link_preview_json, topics, ts FROM messages WHERE room_id = ? ORDER BY ts DESC LIMIT ?'
-        ).bind(roomId, HISTORY_LIMIT).all();
-        this.history = (rows.results || []).reverse();
+        this.history = await this.loadHistory();
         server.send(JSON.stringify({ type: 'history', room: roomId, messages: this.history }));
         this.broadcast({
           type: 'event',
@@ -290,32 +384,40 @@ export class ChatRoomDO {
         });
       } catch (e) {}
     }
-
-    server.addEventListener('message', (event) => {
-      this.handleWsMessage(session, event.data || event).catch(() => {
-        try { server.send(JSON.stringify({ type: 'error', error: 'message_not_saved' })); } catch (e) {}
-      });
-    });
-    server.addEventListener('close', () => {
-      try { server.close(1000, 'Closed'); } catch (e) {}
-      this.sessions = this.sessions.filter((s) => s.sessionId !== sessionId);
-      if (!silent) {
-        this.broadcastPresence();
-        try {
-          this.broadcast({
-            type: 'event',
-            event: 'leave',
-            id: crypto.randomUUID(),
-            room: roomId,
-            identity,
-            ts: Date.now(),
-          });
-        } catch (e) {}
-      }
-    });
-    server.addEventListener('error', () => {});
-
     return response;
+  }
+
+  async webSocketMessage(ws, raw) {
+    const session = Object.assign({ ws }, attachmentOf(ws));
+    try {
+      await this.handleWsMessage(session, wsDataToString(raw));
+    } catch (e) {
+      try { ws.send(JSON.stringify({ type: 'error', error: 'message_not_saved' })); } catch (err) {}
+    }
+  }
+
+  async webSocketClose(ws, code, reason, wasClean) {
+    const att = attachmentOf(ws);
+    try { ws.close(code || 1000, reason || 'Closed'); } catch (e) {}
+    this.broadcastPresence(ws);
+    try {
+      this.broadcast({
+        type: 'event',
+        event: 'leave',
+        id: crypto.randomUUID(),
+        room: this.ctx.id.toString(),
+        identity: att.identity || 'guest',
+        ts: Date.now(),
+      }, ws);
+    } catch (e) {}
+    void wasClean;
+  }
+
+  async webSocketError(ws, error) {
+    // Close handling reports the departure. Do not schedule timers here;
+    // a timer would keep the object awake.
+    void ws;
+    void error;
   }
 
   async handleWsMessage(session, raw) {
@@ -331,15 +433,56 @@ export class ChatRoomDO {
     if (!message) session.ws.send(JSON.stringify({ type: 'error', error: 'rate_limited' }));
   }
 
+  async loadRateWindow() {
+    if (this.rateWindowLoaded) return;
+    this.rateWindowLoaded = true;
+    const storage = this.storageApi();
+    if (!storage) return;
+    try {
+      const stored = await storage.get(RATE_WINDOW_KEY);
+      if (!stored || typeof stored !== 'object') return;
+      this.messageTimes = new Map(
+        Object.entries(stored).map(([key, stamps]) => [key, Array.isArray(stamps) ? stamps.slice() : []])
+      );
+    } catch (e) {}
+  }
+
+  async saveRateWindow() {
+    const storage = this.storageApi();
+    if (!storage) return;
+    const plain = {};
+    for (const [key, stamps] of this.messageTimes) plain[key] = stamps.slice();
+    try { await storage.put(RATE_WINDOW_KEY, plain); } catch (e) {}
+  }
+
   async handlePost(body, rateKey) {
     if (!body || typeof body !== 'object') throw Object.assign(new Error('invalid_message'), {status:400});
-    const roomId = this.state.id.toString();
+    const roomId = this.ctx.id.toString();
     const now = Date.now();
 
     const author = (body.author_name || '').toString().slice(0, 32) || 'guest';
     const pubkey = (body.author_pubkey || '').toString().slice(0, 128) || 'anon';
 
-    if (!this.allowMutation(rateKey || pubkey)) return null;
+    rateKey = rateKey || pubkey;
+    await this.loadRateWindow();
+    for (const [key, entries] of this.messageTimes) {
+      const fresh = entries.filter((t) => now - t < 60000);
+      if (fresh.length === 0) this.messageTimes.delete(key);
+      else if (fresh.length !== entries.length) this.messageTimes.set(key, fresh);
+    }
+    // Per-user rate limit (12/min per network ID — one spammer no longer
+    // throttles the whole room). The window is in DO storage so a hibernation
+    // wake does not hand the sender a fresh budget.
+    let times = this.messageTimes.get(rateKey) || [];
+    times = times.filter((t) => now - t < 60000);
+    if (times.length >= RATE_LIMIT_PER_MIN) {
+      this.messageTimes.set(rateKey, times);
+      await this.saveRateWindow();
+      return null;
+    }
+    times.push(now);
+    this.messageTimes.set(rateKey, times);
+    await this.saveRateWindow();
     const bodyHtml = sanitizeBody(body.body_html || body.body_text || '').slice(0, 4000);
     const imageUrl = body.image_url ? String(body.image_url).slice(0, 600) : '';
     const linkPreview = body.link_preview ? JSON.stringify(body.link_preview).slice(0, 4000) : '';
@@ -364,18 +507,27 @@ export class ChatRoomDO {
     return msg;
   }
 
-  allowMutation(rateKey) {
+  // Storage-backed rate window, shared by the WS message path and the REST
+  // pin/watch endpoints. Async because the window lives in DO storage so a
+  // hibernation wake does not hand the sender a fresh budget.
+  async allowMutation(rateKey) {
     const now = Date.now();
+    await this.loadRateWindow();
     for (const [key, entries] of this.messageTimes) {
-      if (!entries.some((t) => now - t < 60000)) this.messageTimes.delete(key);
+      const fresh = entries.filter((t) => now - t < 60000);
+      if (fresh.length === 0) this.messageTimes.delete(key);
+      else if (fresh.length !== entries.length) this.messageTimes.set(key, fresh);
     }
-    // Per-user rate limit (12/min per network ID — one spammer no longer
-    // throttles the whole room).
     let times = this.messageTimes.get(rateKey) || [];
     times = times.filter((t) => now - t < 60000);
-    if (times.length >= RATE_LIMIT_PER_MIN) return false;
+    if (times.length >= RATE_LIMIT_PER_MIN) {
+      this.messageTimes.set(rateKey, times);
+      await this.saveRateWindow();
+      return false;
+    }
     times.push(now);
     this.messageTimes.set(rateKey, times);
+    await this.saveRateWindow();
     return true;
   }
 
@@ -402,17 +554,37 @@ export class ChatRoomDO {
     }
   }
 
-  broadcastPresence() {
+  broadcastPresence(except) {
     // Silent badge sockets are not members — only real sessions appear.
-    this.broadcast({ type: 'presence', members: this.sessions.filter((s) => !s.silent).map((s) => ({ nick: s.identity, role: '' })) });
+    // (allowMutation was superseded by the storage-backed rate window in
+    // handlePost; its in-memory version is gone with the session array.)
+    const members = this.openSockets(except)
+      .map((ws) => attachmentOf(ws))
+      .filter((att) => att && att.silent !== true)
+      .map((att) => ({ nick: att.identity || 'guest', role: '' }));
+    this.broadcast({ type: 'presence', members }, except);
   }
 
-  broadcast(payload) {
+  broadcast(payload, except) {
     const data = JSON.stringify(payload);
-    for (const s of this.sessions) {
-      try { s.ws.send(data); } catch (e) {}
+    for (const ws of this.openSockets(except)) {
+      try { ws.send(data); } catch (e) {}
     }
   }
+}
+
+function attachmentOf(ws) {
+  if (!ws || typeof ws.deserializeAttachment !== 'function') return {};
+  const value = ws.deserializeAttachment();
+  if (!value || typeof value !== 'object') return {};
+  return value;
+}
+
+function wsDataToString(raw) {
+  if (typeof raw === 'string') return raw;
+  if (raw instanceof ArrayBuffer) return new TextDecoder().decode(raw);
+  if (ArrayBuffer.isView(raw)) return new TextDecoder().decode(raw);
+  return '';
 }
 
 function jsonResponse(obj, status) {

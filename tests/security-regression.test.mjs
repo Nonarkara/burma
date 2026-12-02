@@ -74,7 +74,8 @@ test('watch create, read and stop bind the actual room; unsafe URLs never persis
   assert.equal((await created.json()).state.kind, 'link');
   assert.equal((await instance.fetch(new Request('https://worker.test/watch'))).status, 200);
   assert.equal((await instance.fetch(post('watch', { stop: true }))).status, 200);
-  for (const c of calls.filter((c) => /watch_state/.test(c.sql))) assert.equal(c.args[0], 'test-room');
+  // Mutations only — the watch_state DDL (CREATE TABLE) binds no args.
+  for (const c of calls.filter((c) => /(INSERT OR REPLACE INTO watch_state|DELETE FROM watch_state)/.test(c.sql))) assert.equal(c.args[0], 'test-room');
 });
 
 test('pin and watch writes share the room mutation budget', async () => {
