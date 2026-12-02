@@ -189,6 +189,11 @@ async function main() {
       const { res, rej } = pending.get(msg.id);
       pending.delete(msg.id);
       msg.error ? rej(new Error(JSON.stringify(msg.error))) : res(msg.result);
+    } else if (msg.method === 'Page.javascriptDialogOpening') {
+      // A native dialog (room.js fires a nickname prompt on load) blocks
+      // every Runtime.evaluate until answered — the instrument hung forever
+      // on /room because of this. Auto-accept so gated pages get measured.
+      ws.send(JSON.stringify({ id: ++id, method: 'Page.handleJavaScriptDialog', params: { accept: true }, sessionId: msg.sessionId }));
     } else if (msg.method) {
       events.push(msg);
     }
@@ -207,18 +212,25 @@ async function main() {
 
   const report = { url: URL_UNDER_TEST, capturedAt: new Date().toISOString(), viewports: [] };
 
+  // Watchdog: any viewport that cannot finish inside 90s is recorded as a
+  // failure and the run stops there. A partial report beats a hung terminal.
+  const withWatchdog = (work, label) => Promise.race([
+    work,
+    new Promise((_, rej) => setTimeout(() => rej(new Error('audit_timeout: ' + label)), 90000)),
+  ]);
+
   for (const vp of VIEWPORTS) {
-    await send('Emulation.setDeviceMetricsOverride', {
+    try {
+    await withWatchdog(send('Emulation.setDeviceMetricsOverride', {
       width: vp.width, height: vp.height, deviceScaleFactor: 1,
       mobile: vp.mobile, screenWidth: vp.width, screenHeight: vp.height,
-    }, sessionId);
-    await send('Page.navigate', { url: URL_UNDER_TEST }, sessionId);
+    }, sessionId).then(() => send('Page.navigate', { url: URL_UNDER_TEST }, sessionId)), 'navigate ' + vp.name);
     await sleep(3500); // let the map, feeds and sockets settle
 
     // The identity gate is an overlay. Measuring through it would report the
     // gate, not the dashboard — the same mistake as auditing a login page and
     // calling it a panel audit. Dismiss it, and record that we did.
-    const gate = await send('Runtime.evaluate', {
+    const gate = await withWatchdog(send('Runtime.evaluate', {
       expression: `(() => {
         const m = document.querySelector('#identityModal');
         const wasOpen = m && !m.hidden;
@@ -227,22 +239,22 @@ async function main() {
         return JSON.stringify({ wasOpen: !!wasOpen, dismissed: !!skip });
       })()`,
       returnByValue: true,
-    }, sessionId);
+    }, sessionId), 'gate-dismiss ' + vp.name);
     await sleep(800);
 
-    const { result } = await send('Runtime.evaluate', {
+    const { result } = await withWatchdog(send('Runtime.evaluate', {
       expression: MEASURE, returnByValue: true, awaitPromise: false,
-    }, sessionId);
+    }, sessionId), 'measure ' + vp.name);
     const measured = JSON.parse(result.value);
     measured.identityGate = JSON.parse(gate.result.value);
-    measured.identityGate.stillVisible = !!(await send('Runtime.evaluate', {
+    measured.identityGate.stillVisible = !!(await withWatchdog(send('Runtime.evaluate', {
       expression: `(() => { const m = document.querySelector('#identityModal'); return m ? !m.hidden : false; })()`,
       returnByValue: true,
-    }, sessionId)).result.value;
+    }, sessionId), 'gate-recheck ' + vp.name)).result.value;
 
-    const shot = await send('Page.captureScreenshot', {
+    const shot = await withWatchdog(send('Page.captureScreenshot', {
       format: 'png', captureBeyondViewport: false,
-    }, sessionId);
+    }, sessionId), 'screenshot ' + vp.name);
     const file = path.join(OUT_DIR, `msh-${vp.name}.png`);
     fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
     measured.screenshot = file;
@@ -253,6 +265,11 @@ async function main() {
     console.log('marks:', JSON.stringify(measured.marks));
     console.log('failures:', measured.failureCount);
     for (const f of measured.failures.slice(0, 12)) console.log('   -', JSON.stringify(f));
+    } catch (err) {
+      report.viewports.push({ viewport: vp.name, error: String(err && err.message || err), capturedAt: new Date().toISOString() });
+      console.error(`\n=== ${vp.width}x${vp.height} — AUDIT TIMEOUT/ERROR ===\n   ${err && err.message || err}`);
+      break; // the target may be wedged; remaining viewports are not evidence
+    }
   }
 
   fs.writeFileSync(path.join(OUT_DIR, 'report.json'), JSON.stringify(report, null, 2));

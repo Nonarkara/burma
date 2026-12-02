@@ -61,12 +61,17 @@ test('pins reject impossible coordinates and oversized notes', async () => {
 
 test('watch create, read and stop bind the actual room; unsafe URLs never persist', async () => {
   const { instance, calls } = room();
-  for (const url of ['javascript:alert(1)', 'http://site.test/video', 'https://user:pass@site.test/']) {
+  for (const url of ['javascript:alert(1)', 'http://site.test/video', 'https://user:pass@site.test/',
+                     // off the embed-host allowlist (2026-12-03): watch parties are
+                     // YouTube/Vimeo; the page CSP frame-src mirrors this list.
+                     'https://video.example.org/live.m3u8',
+                     'https://evil.test/youtube-lookalike']) {
     assert.equal((await instance.fetch(post('watch', { url }))).status, 400);
   }
-  const created = await instance.fetch(post('watch', { url: 'https://video.example.org/live.m3u8', kind: 'hls' }));
+  const created = await instance.fetch(post('watch', { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', kind: 'embed' }));
   assert.equal(created.status, 200);
-  assert.equal((await created.json()).state.kind, 'hls');
+  // the DO normalizes non-HLS embeds to kind 'link'
+  assert.equal((await created.json()).state.kind, 'link');
   assert.equal((await instance.fetch(new Request('https://worker.test/watch'))).status, 200);
   assert.equal((await instance.fetch(post('watch', { stop: true }))).status, 200);
   for (const c of calls.filter((c) => /watch_state/.test(c.sql))) assert.equal(c.args[0], 'test-room');

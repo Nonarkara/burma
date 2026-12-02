@@ -47,10 +47,22 @@ async function readJson(request) {
   } catch { throw Object.assign(new Error('invalid_json'), { status: 400 }); }
 }
 
+// Watch-together embeds. The page CSP frame-src mirrors this list — a host
+// allowed here must be allowed there, or the client shows a dead frame.
+// Anything else gets invalid_watch_url (honest rejection, surfaced in chat).
+const WATCH_HOSTS = new Set([
+  'www.youtube.com',
+  'youtube.com',
+  'www.youtube-nocookie.com',
+  'vimeo.com',
+  'player.vimeo.com',
+]);
+
 function publicWatchUrl(value) {
   try {
     const u = new URL(value);
     if (u.protocol !== 'https:' || u.username || u.password || u.href.length > 2048) throw new Error();
+    if (!WATCH_HOSTS.has(u.hostname)) throw new Error();
     return u.href;
   } catch { throw Object.assign(new Error('invalid_watch_url'), { status: 400 }); }
 }

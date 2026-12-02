@@ -102,8 +102,10 @@ html, body {
 .titlebar__spacer { flex: 0 0 8px; }
 
 .titlebar__btn {
-  width: 22px;
-  height: 18px;
+  /* 24px = WCAG 2.2 target floor; the room window controls were 22x18 —
+     under the floor at every viewport (MSH audit, 2026-12-03). */
+  width: 24px;
+  height: 24px;
   margin: 0 2px;
   background: var(--chrome);
   border-top: 1px solid var(--chrome-edge);
@@ -253,7 +255,10 @@ html, body {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
-  padding: 0;
+  padding: 0 4px;
+  /* The room language toggle measured 73x16 — under the 24px target floor
+     at 1024/1440 (MSH audit, 2026-12-03). */
+  min-height: 24px;
 }
 
 .statusbar__lang:hover { color: var(--accent); }
@@ -614,7 +619,9 @@ html, body {
   top: 0; left: 0; right: 0;
   background: var(--chrome);
   border-bottom: 1px solid var(--rule);
-  width: 100%;
+  /* left+right already stretch the bar; an explicit width:100% plus 12px
+     side padding over-constrained the box (content-box) and pushed the
+     stop button 12px past the viewport edge at every width (MSH, 2026-12-03). */
   padding: 8px 12px;
   display: flex;
   align-items: center;
