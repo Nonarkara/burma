@@ -1,7 +1,9 @@
 # Pirchchat — crawl policy.
 # Public surfaces are open. The review kit is internal.
+# /review.html 308-redirects to /review on Pages — both paths disallowed.
 User-agent: *
 Allow: /
+Disallow: /review
 Disallow: /review.html
 Disallow: /review-data.js
 Disallow: /review.js
