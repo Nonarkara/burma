@@ -1,0 +1,7 @@
+# Pirchchat — crawl policy.
+# Public surfaces are open. The review kit is internal.
+User-agent: *
+Allow: /
+Disallow: /review.html
+Disallow: /review-data.js
+Disallow: /review.js
