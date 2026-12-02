@@ -20,6 +20,8 @@ import {
   uploadTooLargeMessage,
 } from './limits.js';
 
+// Numeric session caps stay un-exported (workerd rejects non-handler
+// exports); both DO classes export — RateLimiterDO backs the upload guards.
 export { ChatRoomDO, RateLimiterDO };
 
 const ROOMS = [
@@ -287,12 +289,14 @@ export default {
       if (!ROOMS.includes(roomId)) {
         return json({ ok: false, error: 'unknown_room' }, 400, ch);
       }
-      await ensureRoom(env, roomId);
+      // The room row is inserted once inside ChatRoomDO and remembered in
+      // DO storage. Do not INSERT OR IGNORE on every connect from here.
       const doId = env.CHAT_ROOM.idFromName(roomId);
       const stub = env.CHAT_ROOM.get(doId);
       // Forward with empty Origin so DO doesn't get confused
       const fwdHeaders = new Headers(request.headers);
       fwdHeaders.delete('Origin');
+      fwdHeaders.set('x-pirchchat-room', roomId);
       const fwd = new Request(new URL((roomMatch[2] ? '/' + roomMatch[2] : '/') + url.search, request.url), {
         method: request.method,
         headers: fwdHeaders,

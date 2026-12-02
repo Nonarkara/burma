@@ -41,6 +41,7 @@ class_name = "ChatRoomDO"
 name = "RATE_LIMITER"
 class_name = "RateLimiterDO"
 
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["ChatRoomDO"]
