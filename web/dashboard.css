@@ -426,6 +426,7 @@ html, body {
 .legend__dot--gate   { background: var(--accent); border: 1px solid var(--ink); }
 .legend__dot--news  { background: var(--negative); }
 .legend__dot--support { background: var(--positive); border: 1px solid var(--ink); }
+.legend__dot--diaspora { background: var(--chrome); border: 1px solid var(--ink); }
 .legend__dot--chat  { background: var(--accent); }
 .legend__dot--city  { background: var(--paper); border: 2px solid var(--ink); box-sizing: border-box; }
 .legend__dot--radio { background: var(--server); }
@@ -1350,6 +1351,7 @@ html, body {
 }
 #exchangeToggle:focus-visible { outline:3px solid var(--ink); outline-offset:2px; }
 .pirch-marker--support { width:14px; height:14px; box-sizing:border-box; background:var(--positive); border:2px solid var(--ink); }
+.pirch-marker--diaspora { width:14px; height:14px; box-sizing:border-box; background:var(--chrome); border:2px solid var(--ink); cursor:pointer; }
 
 @media (max-width: 720px) {
   .chat__body { grid-template-columns: 1fr; }

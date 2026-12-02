@@ -732,6 +732,8 @@ const state = {
   newsLayerOn: true,
   supportLayerOn: false,
   supportMarkers: [],
+  diasporaLayerOn: false,
+  diasporaMarkers: [],
   deskFilter: 'all',
   citiesLayerOn: false,
   radioLayerOn: true,
@@ -1424,6 +1426,41 @@ function openSupportModal(point) {
 
 function toggleSupport() { state.supportLayerOn = !state.supportLayerOn; $$('.toolbar__btn[data-layer-toggle="support"]').forEach((b) => b.classList.toggle('is-pressed', state.supportLayerOn)); renderSupportMarkers(); }
 
+// Diaspora names layer — every OSM object in Thailand with a name:my tag.
+// Reference tier, deliberately excluded from the incident-marker count:
+// city exonyms are not news. The popup carries the OSM object URL so any
+// wrong name is correctable at the source (GSH: traceable pins only).
+function renderDiasporaMarkers() {
+  state.diasporaMarkers.forEach((m) => { try { m.remove(); } catch (e) {} });
+  state.diasporaMarkers = [];
+  const D = window.PirchDiaspora;
+  if (!map || !state.diasporaLayerOn || !D || !Array.isArray(D.places)) { refreshMarkers(); return; }
+  D.places.forEach((p) => {
+    const el = document.createElement('div');
+    el.className = 'pirch-marker pirch-marker--diaspora';
+    const label = p.name_en || p.name_local || p.kind;
+    el.title = (p.name_my || '') + ' · ' + label + ' · OSM ' + p.precision;
+    el.setAttribute('lang', 'my');
+    el.addEventListener('click', (event) => { event.stopPropagation(); openDiasporaModal(p, D); });
+    state.diasporaMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(map));
+  });
+  refreshMarkers();
+}
+
+function openDiasporaModal(p, D) {
+  const modal = $('#incidentModal'); const title = $('#incidentTitle'); const body = $('#incidentBody');
+  if (!modal || !title || !body) return;
+  title.textContent = p.name_en || p.name_local || 'OpenStreetMap';
+  body.innerHTML = '<h3 lang="my">' + escapeHtml(p.name_my || '—') + '</h3><h3>' + escapeHtml(p.name_en || p.name_local || '') + '</h3>' +
+    '<p>' + escapeHtml((D && D.layerNote_en) || '') + '</p>' +
+    '<div class="modal__meta"><div>Kind: ' + escapeHtml(p.kind) + '</div><div>Map precision: ' + escapeHtml(p.precision) + '</div>' +
+    '<div>OSM snapshot: ' + escapeHtml(D && D.retrievedAt || '—') + '</div>' +
+    '<div><a target="_blank" rel="noopener" href="' + escapeHtml(p.osm_url) + '">OpenStreetMap object ↗</a></div></div>';
+  modal.hidden = false;
+}
+
+function toggleDiaspora() { state.diasporaLayerOn = !state.diasporaLayerOn; $$('.toolbar__btn[data-layer-toggle="diaspora"]').forEach((b) => b.classList.toggle('is-pressed', state.diasporaLayerOn)); renderDiasporaMarkers(); }
+
 function fitAllMarkers() {
   if (!map) return;
   const items = state.news.filter((x) => x.location && matchesNewsFilter(x, state.newsFilterRegion));
@@ -1763,6 +1800,7 @@ document.addEventListener('DOMContentLoaded', function () {
   $$('.toolbar__btn[data-layer-toggle="quakes"]').forEach((b) => b.addEventListener('click', toggleQuakes));
   $$('.toolbar__btn[data-layer-toggle="news"]').forEach((b) => b.addEventListener('click', () => { state.newsLayerOn = !state.newsLayerOn; b.classList.toggle('is-pressed', state.newsLayerOn); refreshMarkers(); }));
   $$('.toolbar__btn[data-layer-toggle="support"]').forEach((b) => b.addEventListener('click', toggleSupport));
+  $$('.toolbar__btn[data-layer-toggle="diaspora"]').forEach((b) => b.addEventListener('click', toggleDiaspora));
   $$('.toolbar__btn[data-layer-toggle="rain"]').forEach((b) => b.addEventListener('click', toggleRain));
   $$('.toolbar__btn[data-layer-toggle="cities"]').forEach((b) => b.addEventListener('click', toggleCities));
   $$('.toolbar__btn[data-layer-toggle="radio"]').forEach((b) => b.addEventListener('click', toggleRadio));

@@ -150,13 +150,27 @@ test('one panel, one owner — no second quest toggle', () => {
   assert.ok(dashboardHtml.includes('id="questToggle"'), 'the toggle must exist in the markup');
 });
 
-test('the Atlas does not advertise a layer it cannot draw', () => {
-  assert.ok(!/data-layer-toggle="diaspora"/.test(dashboardHtml), 'no diaspora toolbar button');
-  assert.ok(!/legend__dot--diaspora/.test(dashboardHtml), 'no diaspora legend dot');
-  assert.ok(!/legend__dot--diaspora/.test(dashboardCss), 'no diaspora legend style');
-  assert.ok(!/diaspora-pmtiles/.test(dashboardJs), 'no diaspora PMTiles source');
+test('the Atlas never advertises a layer it cannot draw', () => {
+  // The invariant: a diaspora toggle may exist ONLY when a generated data
+  // file actually backs it (window.PirchDiaspora with places). When the
+  // archive/data is absent, every trace of the UI must be absent too.
+  // 2026-11-08: data retracted → UI fully retracted.
+  // 2026-12-03: OSM name:my dataset generated → UI restored in step.
+  const diasporaData = fs.existsSync('web/data/diaspora-places.js')
+    ? fs.readFileSync('web/data/diaspora-places.js', 'utf8')
+    : '';
+  const hasData = /window\.PirchDiaspora/.test(diasporaData) && /"places":\s*\[\s*\{/.test(diasporaData);
   assert.ok(!/pmtiles/i.test(dashboardHtml), 'no PMTiles dependency without an archive');
-  assert.ok(!/toggleDiaspora/.test(dashboardJs), 'no diaspora toggle handler');
+  assert.ok(!/diaspora-pmtiles/.test(dashboardJs), 'no diaspora PMTiles source');
+  if (hasData) {
+    assert.ok(/data-layer-toggle="diaspora"/.test(dashboardHtml), 'data exists: the toggle may return');
+    assert.ok(/toggleDiaspora/.test(dashboardJs), 'data exists: the toggle handler must exist');
+  } else {
+    assert.ok(!/data-layer-toggle="diaspora"/.test(dashboardHtml), 'no diaspora toolbar button without data');
+    assert.ok(!/legend__dot--diaspora/.test(dashboardHtml), 'no diaspora legend dot without data');
+    assert.ok(!/legend__dot--diaspora/.test(dashboardCss), 'no diaspora legend style without data');
+    assert.ok(!/toggleDiaspora/.test(dashboardJs), 'no diaspora toggle handler without data');
+  }
 });
 
 test('the identity gate remembers a browse-without-a-name choice', () => {

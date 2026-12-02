@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pirchchat — Dashboard</title>
 <meta name="description" content="A Burmese-language community in Thailand. Public rooms, mutual support, source-linked opportunities, RSS headlines and a world map.">
-<link rel="stylesheet" href="dashboard.css?v=5fbc890d79">
+<link rel="stylesheet" href="dashboard.css?v=312bb1244e">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;700&family=IBM+Plex+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Noto+Sans+Myanmar:wght@400;500;700&display=swap" rel="stylesheet">
@@ -56,6 +56,7 @@
       <button type="button" class="toolbar__btn is-pressed" data-layer-toggle="borders" title="National borders & frontier gates (Global Politics)" data-en="● Borders" data-my="● နယ်စပ်">● Borders</button>
       <button type="button" class="toolbar__btn is-pressed" data-layer-toggle="news" title="News incident markers" data-en="● News" data-my="● သတင်း">● News</button>
       <button type="button" class="toolbar__btn" data-layer-toggle="support" title="Public support and transit reference points" data-en="● Support" data-my="● ကူညီ">● Support</button>
+      <button type="button" class="toolbar__btn" data-layer-toggle="diaspora" title="Places in Thailand named in Burmese (OpenStreetMap) — city exonyms, border posts, offices; not a community-centre registry" data-en="● MY-named" data-my="● မြန်မာအမည်">● မြန်မာအမည်</button>
       <button type="button" class="toolbar__btn is-pressed" data-layer-toggle="cities" title="City markers" data-en="● Cities" data-my="● မြို့">● Cities</button>
       <button type="button" class="toolbar__btn is-pressed" data-layer-toggle="radio" title="Burmese radio streams (click to play)" data-en="● Radio" data-my="● ရေဒီယို">● Radio</button>
       <button type="button" class="toolbar__btn is-pressed" data-layer-toggle="tv" title="Burmese TV channels (click for info)" data-en="● TV" data-my="● ရုပ်သံ">● TV</button>
@@ -88,6 +89,7 @@
         <span><span class="legend__dot legend__dot--gate" aria-hidden="true"></span>Gate</span>
         <span><span class="legend__dot legend__dot--news" aria-hidden="true"></span>News</span>
         <span><span class="legend__dot legend__dot--support" aria-hidden="true"></span>Support</span>
+        <span><span class="legend__dot legend__dot--diaspora" aria-hidden="true"></span><span data-en="MY-named" data-my="မြန်မာအမည်">မြန်မာအမည်</span></span>
         <span><span class="legend__dot legend__dot--city" aria-hidden="true"></span>City</span>
         <span><span class="legend__dot legend__dot--radio" aria-hidden="true"></span>Radio</span>
         <span><span class="legend__dot legend__dot--tv" aria-hidden="true"></span>TV</span>
@@ -375,7 +377,8 @@
 
 <script src="survival.js?v=53d434d9f1"></script>
 <script src="data/opportunity-safety.js?v=c866f89274"></script>
-<script src="dashboard.js?v=a48a2f8c78"></script>
+<script src="data/diaspora-places.js?v=67499ae065"></script>
+<script src="dashboard.js?v=ca69b52a6f"></script>
 <script src="chat-client.js?v=f0e1a4e087"></script>
 <script src="chrome.js?v=fce03b1546"></script>
 <script src="quest.js?v=6e6ead8e96"></script>
