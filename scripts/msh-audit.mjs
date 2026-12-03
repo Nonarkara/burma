@@ -28,7 +28,12 @@ const VIEWPORTS = [
 ];
 
 // Runs inside the page. Returns measurements, not opinions.
-const MEASURE = `(() => {
+//
+// String.raw, not a plain template literal: the page code contains regular
+// expressions with backslashes, and a template literal eats the escapes —
+// "/*" became "//", which is a line comment, and the whole measurement
+// silently failed to parse.
+const MEASURE = String.raw`(async () => {
   const vw = window.innerWidth, vh = window.innerHeight;
   const out = { viewport: { vw, vh }, url: location.href, marks: {} };
 
@@ -149,6 +154,49 @@ const MEASURE = `(() => {
     identityModalHidden: (document.querySelector('#identityModal') || {}).hidden !== false,
     chatUserLabel: (document.querySelector('#chatUserLabel') || {}).textContent || '',
   };
+  // Stylesheet integrity: a rule the parser dropped is invisible in the
+  // layout, and every measurement below would be taken on a page that is
+  // not the page we wrote. Compare the rules the browser parsed against
+  // the rules the file declares. CSS has no line comments, so a header
+  // written with // is read as the prelude of the next rule and drops it.
+  const countTopLevel = (text) => {
+    const stripped = text.replace(/\/\*[\s\S]*?\*\//g, '');
+    let depth = 0, count = 0, buf = '';
+    for (const ch of stripped) {
+      if (ch === '{') {
+        if (depth === 0) { const p = buf.trim(); if (p && !p.startsWith('@')) count++; }
+        buf = ''; depth++;
+      } else if (ch === '}') { depth--; buf = ''; }
+      else if (depth === 0) buf += ch;
+    }
+    return count;
+  };
+  const stylesheets = [];
+  for (const sheet of Array.from(document.styleSheets)) {
+    const href = sheet.href || '(inline)';
+    let parsed = 0;
+    try {
+      for (const r of sheet.cssRules) if (r.type === 1) parsed++; // style rules only
+    } catch (e) { stylesheets.push({ href, error: 'unreadable' }); continue; }
+    // Only our own stylesheets are ours to fix. A third-party sheet that
+    // drops a rule is their file, and reporting it as our failure would be
+    // a false alarm on every run.
+    let ours = false;
+    try { ours = new URL(href, location.href).origin === location.origin; } catch (e) {}
+    let declared = null;
+    if (ours) {
+      try {
+        const res = await fetch(href, { cache: 'no-store' });
+        if (res.ok && /text\/css/.test(res.headers.get('content-type') || '')) {
+          declared = countTopLevel(await res.text());
+        }
+      } catch (e) { declared = null; }
+    }
+    stylesheets.push({ href, ours, declared, parsed, dropped: declared === null ? null : declared - parsed });
+  }
+  out.stylesheets = stylesheets;
+  out.droppedRules = stylesheets.filter((s) => s.ours && s.dropped);
+
   return JSON.stringify(out);
 })()`;
 
@@ -243,7 +291,7 @@ async function main() {
     await sleep(800);
 
     const { result } = await withWatchdog(send('Runtime.evaluate', {
-      expression: MEASURE, returnByValue: true, awaitPromise: false,
+      expression: MEASURE, returnByValue: true, awaitPromise: true,
     }, sessionId), 'measure ' + vp.name);
     const measured = JSON.parse(result.value);
     measured.identityGate = JSON.parse(gate.result.value);
@@ -265,6 +313,12 @@ async function main() {
     console.log('marks:', JSON.stringify(measured.marks));
     console.log('failures:', measured.failureCount);
     for (const f of measured.failures.slice(0, 12)) console.log('   -', JSON.stringify(f));
+    if (measured.droppedRules && measured.droppedRules.length) {
+      console.log('DROPPED CSS RULES:', measured.droppedRules.length);
+      for (const s of measured.droppedRules) console.log('   -', s.href, 'declared', s.declared, 'parsed', s.parsed);
+    } else {
+      console.log('stylesheets: all rules parsed');
+    }
     } catch (err) {
       report.viewports.push({ viewport: vp.name, error: String(err && err.message || err), capturedAt: new Date().toISOString() });
       console.error(`\n=== ${vp.width}x${vp.height} — AUDIT TIMEOUT/ERROR ===\n   ${err && err.message || err}`);

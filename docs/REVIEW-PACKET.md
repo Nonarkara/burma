@@ -227,3 +227,27 @@ it is a candidate for correction.
 **How to review:** open `burma.nonarkara.org/dashboard`, press **အလုပ်သိကြား**, pick any situation, and read it as a user. The server sends the same strings you see, so a correction here is a correction everywhere.
 
 **Guardrail already in place:** `tests/quest.test.mjs` fails the build if any Burmese field is empty, if a Burmese field contains Latin words, or if a second copy of the catalogue appears. It cannot check whether the Burmese is *right* — that is what this review is for.
+
+---
+
+## PRIORITY H — Watch-together stage strings (new, 3 December 2026)
+
+The watch-together stage was rebuilt on 3 December 2026 and ships with Burmese
+for the first time. Before that it was English-only, which was a boundary #3
+violation. All four strings below were written by an agent and none has been
+read by a native speaker. They are short, but short does not mean correct.
+
+| Where | English | Burmese (agent-drafted) | What to check |
+|---|---|---|---|
+| Stage title | Watch together | `အတူတွေး ကြည့်မှု` | Is this the phrase a 16–28 year old would use for "watching the same thing together"? `ကြည့်မှု` (watching) vs `ကြည့်ကြည့်` (watch together, as used in live-stream chat rooms) — which reads right? |
+| Stage note | Everyone in the room is on the same stream | `အခန်းထဲရှိ လူတိုင်း တူညီစွာ ကြည့်နေသည်` | `အခန်းထဲ` is literal "inside the room". Does it carry "chat room", or does it read as a physical room? |
+| Stage link | Open the stream | `ထုတ်လွှင်ကို ဖွင့်ရန်` | `ထုတ်လွှင်` is a broadcast term. Is it the word for a live stream, or is "stream" here better as `လိုင်း`/`ဗီဒီယို`? |
+| Stop button | Stop watching | `ရပ်တန့်ရန်` | Correct on its face; confirm it reads as an instruction rather than a description. |
+
+**How to review:** open `burma.nonarkara.org/dashboard`, open the TV panel, and
+start watching a channel together — the stage title, note and link appear in
+both languages. The stop button is the `×` at the top right of the stage.
+
+**One thing to know while reviewing:** the stage title is overwritten at run
+time with the channel name when somebody starts watching. The Burmese title
+above is what shows before that, and in English mode.

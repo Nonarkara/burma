@@ -1,8 +1,13 @@
-// Watch together stage — the one owner of these styles.
-//
-// The stage is a full-screen overlay: a room watching together watches
-// one thing. It lives on the dashboard, where the chat and the TV panel
-// are, so both pages share one copy of the rules.
+/* Watch together stage — the one owner of these styles.
+
+   The stage is a full-screen overlay: a room watching together watches
+   one thing. It lives on the dashboard, where the chat and the TV panel
+   are, so both pages share one copy of the rules.
+
+   Note the comment syntax: CSS has no line comments. A header written
+   with // is not a comment — the parser reads it as the prelude of the
+   next rule and drops that rule whole. The stage's own rule was being
+   swallowed this way, so the stage never became a fixed overlay. */
 
 /* ===== Watch together stage ===== */
 
@@ -30,21 +35,28 @@
   padding: 8px 12px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+  /* The title sits next to the window dot; the stop button is pushed to
+     the far end by its own margin. space-between would have spread the
+     dot, the title and the button across the whole bar. */
+  justify-content: flex-start;
   z-index: 1;
 }
 
 .watch-stage__title {
-  font-family: var(--font-display);
+  /* The house display token does not exist on this page; --font-system is
+     the house face, and it carries the Burmese glyphs the channel name
+     needs. */
+  font-family: var(--font-system);
   font-size: clamp(20px, 4vw, 32px);
   font-weight: 700;
-  letter-spacing: -0.02em;
   color: var(--ink);
   margin: 0;
 }
 
 .watch-stage__stop {
   width: 24px; height: 24px;
+  margin-left: auto;
   background: none; border: none;
   font-family: var(--font-mono);
   font-size: 18px;
@@ -77,6 +89,19 @@
   font-size: 12px;
   color: var(--ink-muted);
 }
+
+.watch-stage__link {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--server);
+  text-decoration: none;
+}
+
+/* [hidden] loses to any display rule, so the hidden state is stated. */
+.watch-stage__link[hidden] { display: none; }
+
+.watch-stage__link:hover { text-decoration: underline; }
 
 @media (max-width: 720px) {
   .watch-stage__body { padding: 16px; }

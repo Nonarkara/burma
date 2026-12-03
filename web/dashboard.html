@@ -296,16 +296,16 @@
 
 <!-- ===== IDENTITY MODAL (first visit) ===== -->
 <!-- ===== WATCH TOGETHER STAGE — room-wide, one channel at a time ===== -->
-<section class="watch-stage" id="watchStage" hidden aria-label="Watch together">
+<section class="watch-stage" id="watchStage" hidden aria-label="Watch together / အတူတွေး ကြည့်မှု">
   <header class="watch-stage__bar">
     <span class="titlebar__dot" aria-hidden="true"></span>
-    <h3 class="watch-stage__title">Watch together</h3>
-    <span class="titlebar__spacer"></span>
-    <button type="button" class="watch-stage__stop" aria-label="Stop watching">×</button>
+    <h3 class="watch-stage__title" id="watchStageTitle" data-en="Watch together" data-my="အတူတွေး ကြည့်မှု">Watch together</h3>
+    <button type="button" class="watch-stage__stop" aria-label="Stop watching / ရပ်တန့်ရန်">×</button>
   </header>
   <div class="watch-stage__body">
     <video class="watch-stage__video" controls playsinline muted></video>
-    <p class="watch-stage__note">Live Burmese TV — everyone synced to the same channel</p>
+    <p class="watch-stage__note" data-en="Everyone in the room is on the same stream" data-my="အခန်းထဲရှိ လူတိုင်း တူညီစွာ ကြည့်နေသည်">Everyone in the room is on the same stream</p>
+    <a class="watch-stage__link" id="watchStageLink" href="#" target="_blank" rel="noopener noreferrer" hidden data-en="Open the stream" data-my="ထုတ်လွှင်ကို ဖွင့်ရန်">Open the stream</a>
   </div>
 </section>
 

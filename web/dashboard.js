@@ -1541,7 +1541,13 @@ function flashStatusbar(text) {
   const previous = slot.textContent;
   setStatusSlot(text);
   clearTimeout(flashStatusbar.timer);
-  flashStatusbar.timer = setTimeout(() => setStatusSlot(previous), 2500);
+  flashStatusbar.timer = setTimeout(() => {
+    // Restore only if this flash is still the message on the screen. A
+    // standing notice that arrived in the meantime owns the slot until it
+    // is replaced or cleared — a transient message must not wipe it.
+    const current = document.getElementById('mapFlash');
+    if (current && current.textContent === text) setStatusSlot(previous);
+  }, 2500);
 }
 
 // A standing notice in the status bar, until it is replaced or cleared.

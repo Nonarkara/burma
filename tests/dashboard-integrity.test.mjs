@@ -32,6 +32,7 @@ const dashboardJs = read('web/dashboard.js');
 const chromeJs = read('web/chrome.js');
 const dashboardHtml = read('web/dashboard.html');
 const moduleUrl = (source) => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
+const webJsFiles = fs.readdirSync(new URL('web/', root)).filter((f) => f.endsWith('.js')).sort();
 
 // Pull one named function out of a browser script so the real source can be
 // executed against a stub, instead of asserted about with a regex.
@@ -98,17 +99,55 @@ test('no script may write text into the status-bar item itself', () => {
   // it destroys both, and nothing puts them back. It happened twice: the
   // flash, and the media-probe failure notice. This guard catches the
   // third time.
+  //
+  // It reads every script in web/, not the two that were in the room when
+  // the defect was found: a third writer could land in any file.
   const offenders = [];
-  for (const [file, src] of [['dashboard.js', dashboardJs], ['chrome.js', chromeJs]]) {
-    let i = -1;
-    while ((i = src.indexOf('.statusbar__item', i + 1)) !== -1) {
-      const window = src.slice(i, i + 240);
-      if (/textContent\s*=/.test(window)) {
-        offenders.push(file + ': ' + window.split('\n').slice(0, 3).join(' ').trim());
+  for (const file of webJsFiles) {
+    const src = read('web/' + file);
+    for (const anchor of ['.statusbar__item', '.led']) {
+      let i = -1;
+      while ((i = src.indexOf(anchor, i + 1)) !== -1) {
+        const window = src.slice(i, i + 240);
+        if (/textContent\s*=/.test(window)) {
+          offenders.push(file + ': ' + window.split('\n').slice(0, 3).join(' ').trim());
+        }
       }
     }
   }
   assert.equal(offenders.length, 0, 'the status-bar item must never be overwritten:\n' + offenders.join('\n'));
+  assert.ok(webJsFiles.length >= 8, 'the guard must read every script in web/, saw ' + webJsFiles.join(', '));
+});
+
+test('a standing notice is not wiped by a flash that is still running', () => {
+  // The flash restores whatever was in the slot when it ends. If a standing
+  // notice arrived in the meantime, the restore put the old text back and
+  // the notice was gone before anybody read it.
+  const mapStatus = { id: 'mapStatus', textContent: 'Esri imagery · Asia', hidden: false };
+  const mapFlash = { id: 'mapFlash', textContent: '', hidden: false };
+  const byId = { mapStatus, mapFlash };
+  const timers = [];
+  const ctx = {
+    document: { getElementById: (id) => byId[id] || null },
+    setTimeout: (fn) => { timers.push(fn); return timers.length; },
+    clearTimeout: () => {},
+    window: {},
+  };
+  vm.runInNewContext(
+    extractFunction(dashboardJs, 'setStatusSlot')
+    + extractFunction(dashboardJs, 'flashStatusbar')
+    + extractFunction(dashboardJs, 'statusNotice')
+    + '\nglobalThis.flash = flashStatusbar; globalThis.notice = statusNotice;', ctx);
+
+  ctx.flash('Fetching USGS earthquakes…');
+  // The standing notice arrives while the flash is still on screen.
+  ctx.notice('Media probe failed — the TV list may be stale');
+  timers.forEach((fn) => fn());
+
+  assert.equal(mapFlash.textContent, 'Media probe failed — the TV list may be stale',
+    'the notice must survive the end of the flash');
+  assert.equal(mapStatus.hidden, true, 'the label stays aside while the slot speaks');
+  assert.equal(mapStatus.textContent, 'Esri imagery · Asia', 'the label is never rewritten');
 });
 
 test('the basemap label element still exists after a flash, so it can be updated', () => {
@@ -199,9 +238,12 @@ test('a layer that ships pressed is actually loaded when the page opens', () => 
     'the borders load at init, because the borders button ships pressed');
 });
 
-// ---------- 4. the ASEAN filter ----------
+// ---------- 4. the region filters ----------
 
-test('a live story can be classified as ASEAN, so the filter is not dead', async () => {
+// One story, one bucket: mm (Myanmar), diaspora (the Thai side), asean
+// (the wider bloc) or world (the rest). The rules are exercised through
+// the real endpoint, so the code under test is the code that ships.
+async function classify(title, description = 'Report.', region = 'all') {
   const dataUrl = moduleUrl(read('functions/data/news.js'));
   const briefsUrl = moduleUrl(read('functions/data/community-briefs.js'));
   const source = read('functions/api/news.js')
@@ -211,29 +253,43 @@ test('a live story can be classified as ASEAN, so the filter is not dead', async
   const original = globalThis.fetch;
   try {
     globalThis.fetch = async (url) => String(url).includes('irrawaddy.com/feed')
-      ? new Response('<rss><channel><item><title>Thailand and Vietnam sign a new cross-border rail agreement</title><link>https://irrawaddy.com/feed</link><pubDate>Thu, 22 Oct 2026 00:00:00 GMT</pubDate><description>Regional trade story.</description></item></channel></rss>', { status: 200 })
+      ? new Response('<rss><channel><item><title>' + title + '</title><link>https://irrawaddy.com/feed</link>' +
+        '<pubDate>Thu, 22 Oct 2026 00:00:00 GMT</pubDate><description>' + description + '</description></item></channel></rss>', { status: 200 })
       : new Response('', { status: 503 });
-    const body = await (await onRequestGet({ request: new Request('https://site.test/api/news?region=asean') })).json();
-    assert.ok(body.items.length > 0, 'the ASEAN filter must be able to match a live story');
-    assert.equal(body.items[0].region, 'asean');
+    const body = await (await onRequestGet({
+      request: new Request('https://site.test/api/news?region=' + region),
+    })).json();
+    return body;
   } finally { globalThis.fetch = original; }
+}
+
+test('a live story can be classified as ASEAN, so the filter is not dead', async () => {
+  const body = await classify('Vietnam and Cambodia sign a new cross-border rail agreement', 'Regional trade story.', 'asean');
+  assert.ok(body.items.length > 0, 'the ASEAN filter must be able to match a live story');
+  assert.equal(body.items[0].region, 'asean');
+});
+
+test('a Thai-side story stays on the Thai side — not ASEAN, not world', async () => {
+  // The bucket the product exists for. It must never be emptied by a rule
+  // meant to fill another one: the first ASEAN rule moved every Thai
+  // story into 'asean' and left the Thai side empty.
+  const body = await classify('Thai police arrest two men in Mae Sot', 'A report from the border town.', 'diaspora');
+  assert.ok(body.items.length > 0, 'the diaspora filter must match a Thai-side story');
+  assert.equal(body.items[0].region, 'diaspora');
+  assert.equal(body.items[0].location.country, 'TH', 'the story is placed in Thailand');
 });
 
 test('a Myanmar story stays Myanmar even when it names a neighbour', async () => {
-  const dataUrl = moduleUrl(read('functions/data/news.js'));
-  const briefsUrl = moduleUrl(read('functions/data/community-briefs.js'));
-  const source = read('functions/api/news.js')
-    .replace("'../data/news.js'", JSON.stringify(dataUrl))
-    .replace("'../data/community-briefs.js'", JSON.stringify(briefsUrl));
-  const { onRequestGet } = await import(moduleUrl(source));
-  const original = globalThis.fetch;
-  try {
-    globalThis.fetch = async (url) => String(url).includes('irrawaddy.com/feed')
-      ? new Response('<rss><channel><item><title>Myanmar and Thailand discuss border trade with Laos</title><link>https://irrawaddy.com/feed</link><pubDate>Thu, 22 Oct 2026 00:00:00 GMT</pubDate><description>Report.</description></item></channel></rss>', { status: 200 })
-      : new Response('', { status: 503 });
-    const body = await (await onRequestGet({ request: new Request('https://site.test/api/news') })).json();
-    assert.equal(body.items[0].region, 'mm', 'a Myanmar story is not an ASEAN story');
-  } finally { globalThis.fetch = original; }
+  const body = await classify('Myanmar and Thailand discuss border trade with Laos', 'Report.');
+  assert.equal(body.items[0].region, 'mm', 'a Myanmar story is not an ASEAN story');
+});
+
+test('a story that names the junta is a Myanmar story even when it names ASEAN', async () => {
+  // The live wire carried this one: a story about Min Aung Hlaing that
+  // mentioned ASEAN was filed as an ASEAN story, which is how the mm
+  // bucket loses its own news.
+  const body = await classify('မင်းအောင်လှိုင်၏ မိန့်ခွန်းစာ', 'အာဆီယံက သူ့အား ဖိတ်ကြားလာတော့မလားဟု မျှော်လင့်နေသည်။');
+  assert.equal(body.items[0].region, 'mm', 'a story about the Myanmar junta is a Myanmar story');
 });
 
 // ---------- 5. the radio marker ----------

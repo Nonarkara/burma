@@ -275,21 +275,3 @@ test('a language switch re-renders the media rows', () => {
   assert.match(chromeJs, /pirch:lang/, 'the language switch does not announce itself');
   assert.match(dashboardJs, /addEventListener\('pirch:lang'/, 'the media panel does not re-render on a language switch');
 });
-
-test('the design law holds — no radius, no shadow, no gradient', () => {
-  const values = (src, prop) =>
-    [...src.matchAll(new RegExp(prop + ':\\s*([^;]+);', 'g'))].map((m) => m[1].trim());
-
-  const radii = values(dashboardCss, 'border-radius');
-  assert.ok(radii.length > 0, 'no radius declarations found — the law is not being applied');
-  for (const v of radii) {
-    assert.match(v, /^0(px|%)?(\s*!important)?$/, 'a rounded corner crept in: ' + v);
-  }
-
-  const shadows = values(dashboardCss, 'box-shadow');
-  for (const v of shadows) {
-    assert.match(v, /^none(\s*!important)?$/, 'a drop shadow crept in: ' + v);
-  }
-
-  assert.ok(!/linear-gradient|radial-gradient/.test(dashboardCss), 'a gradient crept in');
-});

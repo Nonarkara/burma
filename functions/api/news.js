@@ -71,13 +71,29 @@ function geocode(text) {
 
 // Region classification for a live wire story.
 //
-// Myanmar stays Myanmar. A story that names an ASEAN member state — or
-// ASEAN itself — is an ASEAN story, because that is the region the reader
-// lives in next door. Without this the ASEAN filter could only ever match
-// the demonstration corpus: the live feed never emitted that region, so the
-// filter returned "no items" every single time.
-const ASEAN_NAMES = /(asean|vietnam|laos|cambodia|malaysia|indonesia|indonesian|singapore|philippines|brunei|timor[\s-]?leste|thailand|\bthai\b|ထိုင်း|အာဆီယံ)/i;
-const MYANMAR_NAMES = /(myanmar|burma|မြန်မာ)/i;
+// One story, one bucket, decided by what the story is about:
+//
+//   mm       Myanmar — a Myanmar story, even when it names a neighbour.
+//   diaspora the Thai side, where the reader lives and the Burmese
+//            community is. The migrant-rights wires are diaspora by
+//            declaration; a story whose place is in Thailand is diaspora
+//            by evidence.
+//   asean    the wider bloc, excluding the two countries above.
+//   world    everything else.
+//
+// Myanmar wins over the Thai side. The old rule tested "thailand" first, so
+// every Myanmar story that so much as mentioned a Thai official landed in
+// the diaspora bucket — among them the World Court ruling on the Rohingya
+// and the junta's own water-festival speech. A Thai mention does not move a
+// Myanmar story.
+//
+// The Thai side is never emptied either: a Thai story is diaspora, not
+// ASEAN and not world. Without the ASEAN rule the filter could only ever
+// match the demonstration corpus, because the live wire never emitted that
+// region — the filter said "no items" every single time.
+const ASEAN_NAMES = /(asean|vietnam|laos|cambodia|malaysia|indonesia|indonesian|singapore|philippines|brunei|timor[\s-]?leste|အာဆီယံ)/i;
+const MYANMAR_NAMES = /(myanmar|burma|မြန်မာ|မင်းအောင်လှိုင်)/i;
+const THAI_NAMES = /(thailand|\bthai\b|ထိုင်း)/i;
 
 function parseFeed(xml, feed) {
   const out = [];
@@ -113,10 +129,11 @@ function parseFeed(xml, feed) {
     const loc = geocode(title);
     // A feed may declare its own region (the migrant-rights wires are
     // diaspora by definition). Otherwise the story decides: Myanmar first,
-    // then ASEAN, then the rest of the world.
+    // then the Thai side, then the wider bloc, then the rest of the world.
     const isMyanmar = loc?.country === 'MM' || MYANMAR_NAMES.test(text);
-    const isAsean = !isMyanmar && ASEAN_NAMES.test(text);
-    const region = feed.region || (isMyanmar ? 'mm' : isAsean ? 'asean' : 'world');
+    const isThai = loc?.country === 'TH' || THAI_NAMES.test(text);
+    const isAsean = !isMyanmar && !isThai && ASEAN_NAMES.test(text);
+    const region = feed.region || (isMyanmar ? 'mm' : isThai ? 'diaspora' : isAsean ? 'asean' : 'world');
     const topics = new Set(['live', ...(feed.topics || [])]);
     if (/work.?permit|visa|migrant|labou?r|employment|recruit|wage|အလုပ်|ဗီဇာ|ရွှေ့ပြောင်း/i.test(text)) topics.add('employment');
     if (/scholarship|training|education|university|ပညာသင်|သင်တန်း|ပညာရေး/i.test(text)) topics.add('learning');

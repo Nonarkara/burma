@@ -466,11 +466,23 @@ function renderWatchStage(watch) {
   if (!target || !watch) {
     stage.hidden = true;
     if (video) { video.pause(); video.removeAttribute('src'); }
+    const staleLink = stage.querySelector('.watch-stage__link');
+    if (staleLink) { staleLink.hidden = true; staleLink.removeAttribute('href'); }
     return;
   }
   stage.hidden = false;
   const title = stage.querySelector('.watch-stage__title');
-  if (title) title.textContent = watch.name || 'Watch together';
+  if (title) {
+    const name = (watch.name || '').trim();
+    if (name) {
+      title.textContent = name;
+      // A channel name is not translated. Writing it into both language
+      // slots keeps a language switch from replacing it with the static
+      // "Watch together" label.
+      title.dataset.en = name;
+      title.dataset.my = name;
+    }
+  }
   const stopBtn = stage.querySelector('.watch-stage__stop');
   if (stopBtn) {
     stopBtn.onclick = async () => {
@@ -479,13 +491,13 @@ function renderWatchStage(watch) {
         renderWatchStage(null);
       } catch (e) { appendSystemMessage('Could not stop: ' + e.message); }
     };
-    const note = stage.querySelector('.watch-stage__note');
-    if (note) {
-      note.textContent = '';
-      const link = document.createElement('a');
-      link.href = target; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      link.textContent = 'Open shared video'; note.appendChild(link);
-    }
+  }
+  // The link out is the fallback for a player that cannot play: the stream
+  // is still the same one the room is watching, opened in a new tab.
+  const link = stage.querySelector('.watch-stage__link');
+  if (link) {
+    if (target) { link.href = target; link.hidden = false; }
+    else link.hidden = true;
   }
 }
 
