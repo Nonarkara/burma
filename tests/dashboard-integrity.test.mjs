@@ -61,7 +61,10 @@ test('a status flash leaves the LED and the basemap label in place', () => {
     clearTimeout: () => {},
     window: {},
   };
-  vm.runInNewContext(extractFunction(dashboardJs, 'flashStatusbar') + '\nglobalThis.flash = flashStatusbar;', ctx);
+  vm.runInNewContext(
+    extractFunction(dashboardJs, 'setStatusSlot')
+    + extractFunction(dashboardJs, 'flashStatusbar')
+    + '\nglobalThis.flash = flashStatusbar;', ctx);
 
   ctx.flash('Click on the map to drop a pin.');
   assert.equal(mapFlash.textContent, 'Click on the map to drop a pin.');
@@ -81,14 +84,31 @@ test('a status flash leaves the LED and the basemap label in place', () => {
 
 test('the flash is written into a slot of its own, never over the status item', () => {
   // The old pattern replaced the item's whole text content.
-  assert.ok(!/\.statusbar__item['"]\)\s*;\s*if \(!sb\)/.test(dashboardJs) || !/sb\.textContent = text/.test(dashboardJs),
-    'dashboard.js must not write text into the status-bar item');
+  assert.ok(!/sb\.textContent = text/.test(dashboardJs), 'dashboard.js must not write text into the status-bar item');
   assert.ok(!/sb\.textContent = text/.test(chromeJs), 'chrome.js must not write text into the status-bar item');
   assert.ok(/__pirchFlashStatus/.test(chromeJs), 'chrome.js must use the one owner of the flash');
   assert.ok(dashboardHtml.includes('id="mapFlash"'), 'the page needs a slot for the flash');
   // The LED and the label must be siblings of the slot, not its children.
   const item = dashboardHtml.match(/<span class="statusbar__item"><span class="led led--on"[^>]*><\/span><span id="mapStatus">[^<]*<\/span>(<span id="mapFlash"[^>]*><\/span>)?<\/span>/);
   assert.ok(item, 'the status bar must keep the LED, the label and the flash slot side by side');
+});
+
+test('no script may write text into the status-bar item itself', () => {
+  // The item holds the LED and the basemap label. Assigning textContent to
+  // it destroys both, and nothing puts them back. It happened twice: the
+  // flash, and the media-probe failure notice. This guard catches the
+  // third time.
+  const offenders = [];
+  for (const [file, src] of [['dashboard.js', dashboardJs], ['chrome.js', chromeJs]]) {
+    let i = -1;
+    while ((i = src.indexOf('.statusbar__item', i + 1)) !== -1) {
+      const window = src.slice(i, i + 240);
+      if (/textContent\s*=/.test(window)) {
+        offenders.push(file + ': ' + window.split('\n').slice(0, 3).join(' ').trim());
+      }
+    }
+  }
+  assert.equal(offenders.length, 0, 'the status-bar item must never be overwritten:\n' + offenders.join('\n'));
 });
 
 test('the basemap label element still exists after a flash, so it can be updated', () => {

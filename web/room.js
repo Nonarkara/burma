@@ -77,11 +77,6 @@
     if (events.length > 60) events = events.slice(-60);
   }
 
-  function statusbar() {
-    var bars = document.querySelectorAll('.statusbar__item');
-    return bars;
-  }
-
   function setStatus(text) {
     var el = document.getElementById('roomStatus');
     if (el) el.textContent = text;

@@ -126,6 +126,7 @@ async function loadMediaCatalogue() {
       throw new Error('unexpected payload shape');
     }
     mediaCatalogue = data;
+    statusNotice('');
     buildTvPanel();
     renderRadio(data);
     radioStations = (data.radio || [])
@@ -159,8 +160,10 @@ async function loadMediaCatalogue() {
         ' <a href="/api/stations" target="_blank" rel="noopener">Retry the probe ↗</a></p>';
     }
     if (list) list.innerHTML = '<p class="mediapanel__empty">' + escapeHtml(msg) + '</p>';
-    const sb = $('.dash__left .statusbar .statusbar__item');
-    if (sb) sb.textContent = msg;
+    // The standing notice goes in the flash slot. Writing it into the
+    // status-bar item itself would destroy the connection LED and the
+    // basemap label — and nothing would put them back.
+    statusNotice(msg);
   }
 }
 
@@ -1522,20 +1525,28 @@ function enableAddPin() {
 // name could never be updated again because its element no longer existed.
 // The permanent contents now live in their own elements and the flash writes
 // into a slot of its own, hiding the label only while it speaks.
+function setStatusSlot(text) {
+  const slot = document.getElementById('mapFlash');
+  if (!slot) return;
+  const status = document.getElementById('mapStatus');
+  slot.textContent = text || '';
+  // The label steps aside only while the slot is speaking. It is never
+  // rewritten, so a basemap change during a flash is not lost.
+  if (status) status.hidden = Boolean(text);
+}
+
 function flashStatusbar(text) {
   const slot = document.getElementById('mapFlash');
-  const status = document.getElementById('mapStatus');
   if (!slot) return;
   const previous = slot.textContent;
-  if (status) status.hidden = true;
-  slot.textContent = text;
+  setStatusSlot(text);
   clearTimeout(flashStatusbar.timer);
-  flashStatusbar.timer = setTimeout(() => {
-    // The label is only unhidden, never rewritten: it may have been updated
-    // by a basemap change while the flash was on screen.
-    if (status) status.hidden = false;
-    slot.textContent = previous;
-  }, 2500);
+  flashStatusbar.timer = setTimeout(() => setStatusSlot(previous), 2500);
+}
+
+// A standing notice in the status bar, until it is replaced or cleared.
+function statusNotice(text) {
+  setStatusSlot(text);
 }
 window.__pirchFlashStatus = flashStatusbar;
 
