@@ -78,9 +78,9 @@ const CITIES = [
 const BURMESE_TV = [
   { name: 'Mizzima TV',          lat: 16.8409, lng: 96.1735, place: 'Yangon',       kind: 'news',     href: 'https://mizzimaburmese.com/', note: 'Burmese-language news · social' },
   { name: 'DVB TV',              lat: 16.8409, lng: 96.1735, place: 'Yangon',       kind: 'news',     href: 'https://www.dvb.no/',          note: 'Democratic Voice of Burma' },
-  { name: 'BBC Burmese',          lat: 16.8409, lng: 96.1735, place: 'Yangon',       kind: 'news',     href: 'https://www.bbc.com/burmese',   note: 'BBC News Burmese' },
+  { name: 'BBC Burmese',        lat: 51.5074, lng: -0.1278, place: 'London',      kind: 'news',     href: 'https://www.bbc.com/burmese',   note: 'BBC News Burmese — London' },
   { name: 'The Irrawaddy',       lat: 16.8409, lng: 96.1735, place: 'Yangon',       kind: 'news',     href: 'https://www.irrawaddy.com/',   note: 'Independent reporting' },
-  { name: 'Khit Thit Media',     lat: 21.9747, lng: 96.0839, place: 'Mandalay',     kind: 'news',     href: 'https://www.facebook.com/khitthitmedia', note: 'Khit Thit Facebook live' },
+  { name: 'Khit Thit Media',     lat: 16.8409, lng: 96.1735, place: 'Yangon',       kind: 'news',     href: 'https://www.facebook.com/khitthitmedia', note: 'Khit Thit Facebook live' },
   { name: 'Frontier Myanmar',    lat: 16.8409, lng: 96.1735, place: 'Yangon',       kind: 'news',     href: 'https://frontiermyanmar.net/', note: 'Independent Burmese reporting' },
   { name: 'DMRTV',               lat: 19.7633, lng: 96.0785, place: 'Naypyidaw',    kind: 'news',     href: 'https://www.youtube.com/@DMRTV',           note: 'YouTube channel' },
   { name: '4.5 News Channel',    lat: 16.8409, lng: 96.1735, place: 'Yangon',       kind: 'news',     href: 'https://www.youtube.com/@4dot5news',       note: 'YouTube news' },
@@ -133,12 +133,23 @@ async function loadMediaCatalogue() {
       .map((s) => ({
         id: s.id,
         name: s.name,
+        nameMy: s.nameMy || '',
         url: s.url,
         codec: s.codec || '',
         bitrate: s.bitrate || 0,
         geo: s.geo || null,
         country: 'MM',
         homepage: s.watch || '',
+        // The map marker opens the same player as the list row, so it needs
+        // the same fields. Without them the marker showed the English name,
+        // no place, no genre and no measurement date — while the row beside
+        // it showed all four.
+        place: s.place || '',
+        placeMy: s.placeMy || '',
+        genre: s.genre || '',
+        genreMy: s.genreMy || '',
+        status: s.status || '',
+        checked: s.checked || '',
       }));
     if (state.radioLayerOn) renderRadioMarkers();
   } catch (e) {
@@ -385,7 +396,7 @@ function openTvModal(tv) {
   bodyEl.innerHTML =
     '<h3>' + escapeHtml(tv.name) + '</h3>' +
     '<p><em>' + escapeHtml(tv.note) + '</em></p>' +
-    '<p>Based in ' + escapeHtml(tv.place) + '.</p>' +
+    '<p>Map marker: ' + escapeHtml(tv.place) + '. The marker shows the publisher’s city; it is not a stream origin.</p>' +
     '<p style="margin-top:12px"><a href="' + escapeHtml(tv.href) + '" target="_blank" rel="noopener">Open source channel ↗</a></p>' +
     '<div class="modal__meta">' +
       '<div>Kind: ' + escapeHtml(tv.kind || '') + '</div>' +
@@ -422,9 +433,18 @@ function buildTvPanel() {
 
   // Destroy previous Hls instances to free memory and decoders
   (tvPlayers || []).forEach((p) => {
-    try { if (p.hls) p.hls.destroy(); } catch (e) {}
+    try {
+      // Pause before detaching. On the native-HLS path there is no hls
+      // instance to destroy, so the element kept playing its audio after
+      // the card was removed — a channel you could still hear but not see.
+      if (p.video) p.video.pause();
+      if (p.hls) p.hls.destroy();
+    } catch (e) {}
   });
   tvPlayers = [];
+  // The row is emptied wholesale, so any player still inside it would go on
+  // playing with nothing on screen.
+  row.querySelectorAll('video').forEach((v) => { try { v.pause(); } catch (e) {} });
   row.innerHTML = '';
 
   if (!mediaCatalogue) {
@@ -580,9 +600,17 @@ function buildTvPanel() {
     togetherBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         const channel = list.find((ch) => ch.id === btn.dataset.room);
-        if (channel && window.__pirchchatClient) {
-          window.__pirchchatClient.watchTogether(channel.hls || channel.watch, channel.name);
+        if (!channel || !window.__pirchchatClient) return;
+        // The catalogue's stream field is `url`; `watch` is the broadcaster's
+        // own page, which cannot be watched together. Sharing that page used
+        // to be refused by the server, so every card failed.
+        const stream = channel.url || '';
+        if (!stream) {
+          flashStatusbar('No public stream for ' + (channel.name || 'this channel') +
+            ' — open the broadcaster\'s page instead.');
+          return;
         }
+        window.__pirchchatClient.watchTogether(stream, channel.name);
       });
     });
   }
@@ -1150,7 +1178,7 @@ async function loadBordersData() {
 
       map.on('click', 'conflict-fill', (e) => {
         const f = e.features && e.features[0];
-        if (f) openConflictZoneModal(f.properties);
+        if (f) openConflictZoneModal(f.properties, f.geometry);
       });
       map.on('mouseenter', 'conflict-fill', () => { map.getCanvas().style.cursor = 'pointer'; });
       map.on('mouseleave', 'conflict-fill', () => { map.getCanvas().style.cursor = ''; });
@@ -1200,7 +1228,13 @@ function openFrontierGateModal(p, coords) {
   });
 }
 
-function openConflictZoneModal(p) {
+function openConflictZoneModal(p, geometry) {
+  // The zone is an area. Its extent is read from the polygon that was
+  // clicked; it was never a survey point, and one hard-coded coordinate for
+  // every zone put the Deep South Security Belt a thousand kilometres from
+  // where it is.
+  const geo = window.PirchAreaGeometry || null;
+  const bounds = geo ? geo.bounds(geometry) : null;
   openIncidentModal({
     title_en: p.name,
     title_my: '',
@@ -1212,7 +1246,9 @@ function openConflictZoneModal(p) {
     source: 'Global Politics',
     ts: new Date().toISOString(),
     url: 'https://burma.nonarkara.org/',
-    location: { lat: 16.5, lng: 98.8, place: p.name },
+    location: bounds
+      ? { place: p.name, area: bounds, extent: geo.extentLabel(bounds) }
+      : { place: p.name },
   });
 }
 
@@ -1478,13 +1514,30 @@ function enableAddPin() {
   document.addEventListener('keydown', esc);
 }
 
+// One owner for the transient status message.
+//
+// The flash used to overwrite the whole status-bar item's text. That item
+// holds the connection LED and the basemap label, and assigning textContent
+// to it destroyed both elements for good: the LED vanished, and the basemap
+// name could never be updated again because its element no longer existed.
+// The permanent contents now live in their own elements and the flash writes
+// into a slot of its own, hiding the label only while it speaks.
 function flashStatusbar(text) {
-  const sb = $('.dash__left .statusbar .statusbar__item');
-  if (!sb) return;
-  const orig = sb.textContent;
-  sb.textContent = text;
-  setTimeout(() => { sb.textContent = orig; }, 2500);
+  const slot = document.getElementById('mapFlash');
+  const status = document.getElementById('mapStatus');
+  if (!slot) return;
+  const previous = slot.textContent;
+  if (status) status.hidden = true;
+  slot.textContent = text;
+  clearTimeout(flashStatusbar.timer);
+  flashStatusbar.timer = setTimeout(() => {
+    // The label is only unhidden, never rewritten: it may have been updated
+    // by a basemap change while the flash was on screen.
+    if (status) status.hidden = false;
+    slot.textContent = previous;
+  }, 2500);
 }
+window.__pirchFlashStatus = flashStatusbar;
 
 // =====================================================
 // NEWS
@@ -1707,7 +1760,13 @@ function openIncidentModal(item) {
     '<div class="modal__meta">' +
       '<div>' + escapeHtml(item.sourceLabel || item.source || '') + '</div>' +
       '<div>' + escapeHtml(item.ts) + '</div>' +
-      (item.location ? '<div>' + escapeHtml(item.location.place) + ' (' + item.location.lat.toFixed(3) + ', ' + item.location.lng.toFixed(3) + ')</div>' : '') +
+      (item.location
+        ? (item.location.area
+            // An area is described by its extent, never by a point that was
+            // never surveyed.
+            ? '<div>' + escapeHtml(item.location.place) + ' · area ' + escapeHtml(item.location.extent || '') + '</div>'
+            : '<div>' + escapeHtml(item.location.place) + ' (' + item.location.lat.toFixed(3) + ', ' + item.location.lng.toFixed(3) + ')</div>')
+        : '') +
       (item.url ? '<div><a href="' + escapeHtml(item.url) + '" target="_blank" rel="noopener">Open source ↗</a></div>' : '') +
     '</div>'
   );
@@ -1785,6 +1844,10 @@ document.addEventListener('DOMContentLoaded', function () {
   }
   loadRainTiles().then(() => refreshRain());
   setMapStyle('satellite');
+  // The borders button ships pressed, so the borders must actually be on the
+  // map when the page opens. They were only ever loaded by the toggle, which
+  // meant the first click switched a layer that was never there.
+  loadBordersData();
   $$('.toolbar__btn[data-layer]').forEach((b) => b.addEventListener('click', () => setMapStyle(b.dataset.layer)));
   $$('.toolbar__btn[data-action]').forEach((b) => b.addEventListener('click', () => {
     const a = b.dataset.action;

@@ -110,6 +110,18 @@ function corsHeaders(request) {
   };
 }
 
+// Compare a presented secret with the configured one without leaking how
+// many leading characters matched.
+function secretMatches(provided, expected) {
+  if (!expected) return false;
+  const a = new TextEncoder().encode(String(provided || ''));
+  const b = new TextEncoder().encode(String(expected));
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
 function originAllowed(request, env) {
   const origin = (request.headers.get('Origin') || '').trim();
   if (!origin) return true; // Public alpha reads; uploads require Origin or Referer.
@@ -259,17 +271,45 @@ async function seedMembersIfEmpty(env) {
 
 export default {
   async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    const path = url.pathname;
-    const ch = corsHeaders(request);
-
-    if (!originAllowed(request, env)) {
-      return json({ ok: false, error: 'origin_not_allowed' }, 403);
+    try {
+      return await handleRequest(request, env, ctx);
+    } catch (e) {
+      // Every path answers with a JSON envelope. A raw edge 500 is exactly
+      // what the health-probe doctrine forbids: the caller cannot tell an
+      // outage from a crash, and the page cannot say which happened.
+      return json({
+        ok: false,
+        error: 'unexpected',
+        hint: String(e && e.message ? e.message : e),
+      }, 500, corsHeaders(request));
     }
+  },
 
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: ch });
-    }
+  // Digest auto-post — 06:00 ICT daily (cron 23:00 UTC in wrangler.toml).
+  // Posts top headlines from the live Pages news API into #digest-today as
+  // digest-bot. Titles verbatim from the feeds — no AI summarization, ever.
+  // Once per day, enforced by a D1 check against the last digest-bot post.
+  // A feed failure skips the day honestly — never a fabricated digest.
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(postDailyDigest(env).then(
+      (r) => console.log('[digest]', JSON.stringify(r)),
+      (e) => console.log('[digest] failed:', String(e && e.message || e)),
+    ));
+  },
+};
+
+async function handleRequest(request, env, ctx) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const ch = corsHeaders(request);
+
+  if (!originAllowed(request, env)) {
+    return json({ ok: false, error: 'origin_not_allowed' }, 403);
+  }
+
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: ch });
+  }
 
     // Do not fabricate online members. Presence comes from connected sockets.
 
@@ -369,6 +409,14 @@ export default {
       const caller = request.headers.get('X-Pirchchat-Identity') || '';
       if (!modList.length) return json({ ok: false, error: 'no_mods_configured' }, 503, ch);
       if (!modList.includes(caller)) return json({ ok: false, error: 'not_a_mod' }, 403, ch);
+      // The pubkey list alone is not a credential. A moderator's network id
+      // is broadcast in every message they write, so anyone who has seen one
+      // can replay it and ban whoever they like — with the audit row
+      // naming the moderator. The secret never reaches the browser, so the
+      // action cannot be forged by a reader.
+      if (!secretMatches(request.headers.get('X-Pirchchat-Mod-Secret'), env.MOD_SECRET)) {
+        return json({ ok: false, error: 'not_a_mod' }, 403, ch);
+      }
       try {
         const bytes = await readLimitedBody(request.clone(), 1024);
         const body = JSON.parse(new TextDecoder().decode(bytes));
@@ -400,6 +448,14 @@ export default {
       const caller = request.headers.get('X-Pirchchat-Identity') || '';
       if (!modList.length) return json({ ok: false, error: 'no_mods_configured' }, 503, ch);
       if (!modList.includes(caller)) return json({ ok: false, error: 'not_a_mod' }, 403, ch);
+      // The pubkey list alone is not a credential. A moderator's network id
+      // is broadcast in every message they write, so anyone who has seen one
+      // can replay it and ban whoever they like — with the audit row
+      // naming the moderator. The secret never reaches the browser, so the
+      // action cannot be forged by a reader.
+      if (!secretMatches(request.headers.get('X-Pirchchat-Mod-Secret'), env.MOD_SECRET)) {
+        return json({ ok: false, error: 'not_a_mod' }, 403, ch);
+      }
       try {
         const bytes = await readLimitedBody(request.clone(), 1024);
         const body = JSON.parse(new TextDecoder().decode(bytes));
@@ -431,20 +487,7 @@ export default {
     }
 
     return json({ ok: false, error: 'not_found', path }, 404, ch);
-  },
-
-  // Digest auto-post — 06:00 ICT daily (cron 23:00 UTC in wrangler.toml).
-  // Posts top headlines from the live Pages news API into #digest-today as
-  // digest-bot. Titles verbatim from the feeds — no AI summarization, ever.
-  // Once per day, enforced by a D1 check against the last digest-bot post.
-  // A feed failure skips the day honestly — never a fabricated digest.
-  async scheduled(controller, env, ctx) {
-    ctx.waitUntil(postDailyDigest(env).then(
-      (r) => console.log('[digest]', JSON.stringify(r)),
-      (e) => console.log('[digest] failed:', String(e && e.message || e)),
-    ));
-  },
-};
+}
 
 const NEWS_API = 'https://burma.nonarkara.org/api/news';
 const DIGEST_ROOM = 'digest-today';

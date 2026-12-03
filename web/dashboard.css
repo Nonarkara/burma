@@ -501,6 +501,12 @@ html, body {
 .statusbar__spacer { flex: 1; }
 .statusbar__item { display: inline-flex; align-items: center; gap: 4px; }
 
+/* The transient message has a slot of its own. It used to overwrite the
+   whole status-bar item, which took the connection LED and the basemap
+   label with it. */
+.statusbar__flash { max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.statusbar__flash:empty { display: none; }
+
 .led {
   display: inline-block;
   width: 8px;

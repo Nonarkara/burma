@@ -34,7 +34,10 @@ let depth = 0, cur = '';
 for (const ch of body) {
   if (ch === '\\') { cur += ch; continue; } // keep escape pairs intact (next char handled below)
   if (ch === '(') { depth++; cur += ch; continue; }
-  if (ch === ')') { depth--; cur += ch; continue; }
+  // Never let the depth go negative: an unbalanced ')' would make every
+  // later '|' look like it was nested, and the whole tail of the list
+  // would collapse into one term.
+  if (ch === ')') { if (depth > 0) depth--; cur += ch; continue; }
   if (ch === '|' && depth === 0) { if (cur.trim()) terms.push(cur.trim()); cur = ''; continue; }
   cur += ch;
 }
@@ -86,58 +89,71 @@ const quest = await import('data:text/javascript;base64,' + questB64);
 const { SCENARIOS, TRAIT_LABELS } = quest;
 
 // ---------- assemble ----------
+//
+// Item ids are derived from the string being reviewed, not from its position
+// in the list. Positional ids (A-001, A-002, …) meant that adding one crisis
+// term shifted every later id: a reviewer's saved "✓ OK" landed on a
+// different string the next time the kit was generated, and the kit still
+// reported "complete". A content-derived id stays with its string.
 const items = [];
-let n = 0;
-const id = (p) => p + '-' + String(++n).padStart(3, '0');
+const id = (priority, key) => priority + '-' + crypto.createHash('sha256')
+  .update(String(priority) + '|' + String(key)).digest('hex').slice(0, 10);
+const usedIds = new Map();
+const push = (priority, section, my, extra) => {
+  // The id follows the string being reviewed. If two rows carry the same
+  // string, the second gets a suffix — but both still refer to that string.
+  const base = id(priority, my);
+  let key = base, n = 1;
+  while (usedIds.has(key)) key = base + '-' + (++n);
+  usedIds.set(key, true);
+  items.push(Object.assign({
+    id: key,
+    priority, section, my,
+  }, extra));
+};
 
 for (const t of terms) {
-  items.push({
-    id: id('A'), priority: 'A', section: 'Crisis-matcher term',
-    my: t, en: GLOSS[t] || 'EN/TH — confirm this pattern fires correctly and has no false positives',
+  push('A', 'Crisis-matcher term', t, {
+    en: GLOSS[t] || 'EN/TH — confirm this pattern fires correctly and has no false positives',
     kind: 'pattern', note: 'Validates: fires when it should, silent when it should not. Known gap: no real Burmese suicide term (A12).',
   });
 }
 for (const h of S.HOTLINES || []) {
-  items.push({
-    id: id('B'), priority: 'B', section: 'Hotline listing',
-    my: h.name + (h.num ? ' — ' + h.num : ''), en: (h.lang || '') + ' · ' + (h.note || ''),
+  push('B', 'Hotline listing', h.name + (h.num ? ' — ' + h.num : ''), {
+    en: (h.lang || '') + ' · ' + (h.note || ''),
     kind: 'fact', note: 'Validates: number, language, and the honesty of the note.',
   });
 }
 for (const g of S.GUIDE || []) {
-  items.push({
-    id: id('C'), priority: 'C', section: 'Survival card — ' + (g.title_en || g.title || ''),
-    my: g.title_my || '', en: g.body_en || '',
+  push('C', 'Survival card — ' + (g.title_en || g.title || ''), g.title_my || '', {
+    en: g.body_en || '',
     myBody: g.body_my || '', kind: 'pair',
     note: 'Validates: Burmese title + body read naturally and say what the English says.',
   });
 }
 for (const p of safetyPoints) {
-  items.push({
-    id: id('C'), priority: 'C', section: 'Safety point — ' + (p.title_en || ''),
-    my: p.title_my || '', en: p.summary_en || '',
+  push('C', 'Safety point — ' + (p.title_en || ''), p.title_my || '', {
+    en: p.summary_en || '',
     myBody: p.summary_my || '', kind: 'pair',
     note: 'Validates: Burmese summary reads naturally; source honesty kept.',
   });
 }
 for (const [k, v] of Object.entries(TRAIT_LABELS)) {
-  items.push({
-    id: id('G'), priority: 'G', section: 'Trait label — ' + k,
-    my: v.my, en: v.en, kind: 'pair',
+  push('G', 'Trait label — ' + k, v.my, {
+    en: v.en, kind: 'pair',
     note: 'Names a practice, never a person (AGENTS.md §1.4 discovery-not-diagnosis).',
   });
 }
 for (const s of SCENARIOS) {
-  const push = (what, en, my, note) => items.push({
-    id: id('G'), priority: 'G', section: s.id + ' — ' + what,
-    my: my || '', en: en || '', kind: 'pair', note: note || 'Machine-drafted Burmese — correct word choice, register, naturalness.',
+  const pushScenario = (what, en, my, note) => push('G', s.id + ' — ' + what, my || '', {
+    en: en || '', kind: 'pair', note: note || 'Machine-drafted Burmese — correct word choice, register, naturalness.',
   });
-  push('title', s.title.en, s.title.my);
-  push('role', s.role.en, s.role.my);
-  push('premise', s.premise.en, s.premise.my);
-  (s.constraints?.en || []).forEach((e, i) => push('constraint ' + (i + 1), e, (s.constraints?.my || [])[i]));
-  (s.choices || []).forEach((c, i) => push('choice ' + (i + 1) + ' (' + c.id + ')', c.label.en, c.label.my));
-  (s.outcomes || []).forEach((o) => push('reflection (' + o.trait + ')', o.reflection.en, o.reflection.my));
+  pushScenario('title', s.title.en, s.title.my);
+  pushScenario('role', s.role.en, s.role.my);
+  pushScenario('premise', s.premise.en, s.premise.my);
+  (s.constraints?.en || []).forEach((e, i) => pushScenario('constraint ' + (i + 1), e, (s.constraints?.my || [])[i]));
+  (s.choices || []).forEach((c, i) => pushScenario('choice ' + (i + 1) + ' (' + c.id + ')', c.label.en, c.label.my));
+  (s.outcomes || []).forEach((o) => pushScenario('reflection (' + o.trait + ')', o.reflection.en, o.reflection.my));
 }
 
 const data = {

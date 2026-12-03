@@ -1,16 +1,62 @@
 // Cloudflare Pages Function — link preview (OpenGraph) fetcher.
 // Best-effort, 4-second timeout. Returns minimal metadata for chat link cards.
 
+// Hostnames that spell out the address they resolve to. They look like
+// ordinary public domains and are not: `127.0.0.1.nip.io` resolves to the
+// loopback interface. A literal-IP check cannot see them, because there is
+// no literal IP in the name.
+const PRIVATE_DNS_NAMES = [
+  'nip.io', 'sslip.io', 'xip.io', 'localtest.me', 'lvh.me', 'vcap.me',
+  'traefik.dev', 'local.gd', 'home.arpa', 'localdomain',
+];
+
+function isPrivateDnsName(host) {
+  return PRIVATE_DNS_NAMES.some((name) => host === name || host.endsWith('.' + name));
+}
+
 function publicHttpUrl(value) {
   const u = new URL(value);
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
   if (!/^https?:$/.test(u.protocol) || u.username || u.password ||
       !host.includes('.') || /\.(localhost|local|internal|invalid|test)$/.test(host) ||
       (u.port && u.port !== '80' && u.port !== '443') ||
-      host.startsWith('[') || /^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+      host.startsWith('[') || /^\d+\.\d+\.\d+\.\d+$/.test(host) ||
+      isPrivateDnsName(host)) {
     throw new Error('URL must be a public HTTP(S) website');
   }
   return u;
+}
+
+// Read a meta tag by its property or name, in whatever order the attributes
+// were written. Real pages write both — `<meta content="…" property="og:title">`
+// is as common as the reverse, and the old parser demanded property first,
+// so those pages previewed with no title at all and no error to show for it.
+function metaContent(html, key) {
+  const wanted = key.toLowerCase();
+  const tags = html.match(/<meta\b[^>]*>/gi) || [];
+  for (const tag of tags) {
+    let name = '';
+    let content = null;
+    for (const m of tag.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
+      const attr = m[1].toLowerCase();
+      const value = m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : m[4];
+      if (attr === 'property' || attr === 'name') name = (value || '').toLowerCase();
+      else if (attr === 'content') content = value;
+    }
+    if (name === wanted && content !== null) return content;
+  }
+  return null;
+}
+
+function decodeEntities(value) {
+  if (!value) return value || '';
+  return value
+    .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (entity, code) => {
+      if (code[0] !== '#') return ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' })[code.toLowerCase()];
+      const number = code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : Number(code.slice(1));
+      return number > 0 && number <= 0x10ffff && !(number >= 0xd800 && number <= 0xdfff)
+        ? String.fromCodePoint(number) : '';
+    });
 }
 
 export async function onRequestGet(context) {
@@ -82,17 +128,18 @@ export async function onRequestGet(context) {
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
     const html = new TextDecoder().decode(bytes);
     const pick = (re) => { const m = html.match(re); return m ? m[1] : null; };
-    const ogTitle = pick(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
-    const ogDesc = pick(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i);
-    const ogImage = pick(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
-    const twTitle = pick(/<meta[^>]+(?:name|property)=["']twitter:title["'][^>]+content=["']([^"']+)["']/i);
-    const twDesc = pick(/<meta[^>]+(?:name|property)=["']twitter:description["'][^>]+content=["']([^"']+)["']/i);
-    const twImage = pick(/<meta[^>]+(?:name|property)=["']twitter:image["'][^>]+content=["']([^"']+)["']/i);
+
+    const ogTitle = metaContent(html, 'og:title');
+    const ogDesc = metaContent(html, 'og:description');
+    const ogImage = metaContent(html, 'og:image');
+    const twTitle = metaContent(html, 'twitter:title');
+    const twDesc = metaContent(html, 'twitter:description');
+    const twImage = metaContent(html, 'twitter:image');
     const htmlTitle = pick(/<title[^>]*>([^<]+)<\/title>/i);
 
-    const title = ogTitle || twTitle || htmlTitle || parsed.hostname;
-    const description = ogDesc || twDesc || '';
-    let image = ogImage || twImage || '';
+    const title = decodeEntities(ogTitle || twTitle || htmlTitle || parsed.hostname);
+    const description = decodeEntities(ogDesc || twDesc || '');
+    let image = decodeEntities(ogImage || twImage || '');
 
     if (image) {
       try { image = publicHttpUrl(new URL(image, parsed).href).href; } catch (e) { image = ''; }

@@ -10,12 +10,45 @@
 
   var STORE = 'pirchchat.review.marks.v1';
   var marks = {};
-  try { marks = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch (e) { marks = {}; }
+  var storageWarning = '';
+
+  // The stored value is the reviewer's work. If it cannot be read, it must
+  // not be overwritten by the next save — the old code reset to {} and the
+  // first mark of the next session destroyed everything.
+  try {
+    var raw = localStorage.getItem(STORE);
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') marks = parsed;
+    }
+  } catch (e) {
+    try { localStorage.setItem(STORE + '.unreadable', localStorage.getItem(STORE) || ''); } catch (e2) {}
+    marks = {};
+    storageWarning = 'The saved marks in this browser could not be read. A copy was kept under '
+      + STORE + '.unreadable — tell the team before marking anything else.';
+  }
 
   var MARK_LABEL = { ok: '✓ OK', fix: '✎ Fix', reject: '✗ Reject' };
 
+  var warningEl = document.getElementById('storageWarning');
+  function showWarning(text) {
+    if (text) storageWarning = storageWarning ? storageWarning + ' ' + text : text;
+    renderWarning();
+  }
+  function renderWarning() {
+    if (!warningEl) return;
+    warningEl.textContent = storageWarning;
+    warningEl.hidden = !storageWarning;
+  }
+
   function save() {
-    try { localStorage.setItem(STORE, JSON.stringify(marks)); } catch (e) {}
+    try {
+      localStorage.setItem(STORE, JSON.stringify(marks));
+    } catch (e) {
+      // A failed write must not look like a saved mark.
+      showWarning('This browser refused to save your marks (private mode, or storage full). ' +
+        'Use Export JSON now — your work is only in this page until it does.');
+    }
     updateProgress();
   }
 
@@ -144,7 +177,11 @@
       b.addEventListener('click', function () {
         var cur = statusOf(it.id);
         if (cur === k) { delete marks[it.id]; } else {
-          marks[it.id] = Object.assign({ status: k }, marks[it.id] || {});
+          // The new status must win. The old code put the stored mark
+          // second, so a reviewer's own status overwrote the one they had
+          // just chosen: clicking "✓ OK" on a row marked "fix" left it
+          // marked "fix", and the export said so.
+          marks[it.id] = Object.assign({}, marks[it.id] || {}, { status: k });
         }
         save(); paint();
       });
@@ -184,37 +221,109 @@
   });
 
   // ---------- export / import ----------
+
+  // The catalogue's item ids are derived from the string being reviewed, so
+  // a mark belongs to a string. A mark whose id no longer appears in the
+  // catalogue refers to text that has changed or been withdrawn — it is
+  // kept in storage, but it is not counted and it is not exported as if it
+  // were an approval of something that still ships.
+  var currentIds = {};
+  data.items.forEach(function (it) { currentIds[it.id] = true; });
+
+  function liveMarks() {
+    var out = {};
+    Object.keys(marks).forEach(function (k) {
+      if (currentIds[k]) out[k] = marks[k];
+    });
+    return out;
+  }
+
+  function orphanCount() {
+    var n = 0;
+    Object.keys(marks).forEach(function (k) { if (!currentIds[k]) n++; });
+    return n;
+  }
+
+  function exportPayload() {
+    return {
+      exportedAt: new Date().toISOString(),
+      fingerprint: data.sourceFingerprint,
+      marks: liveMarks(),
+    };
+  }
+
   function download() {
-    var blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), fingerprint: data.sourceFingerprint, marks: marks }, null, 2)], { type: 'application/json' });
+    var blob = new Blob([JSON.stringify(exportPayload(), null, 2)], { type: 'application/json' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = 'pirchchat-review-marks.json';
+    // The anchor has to be in the document for the click to reach the
+    // browser, and the object URL has to outlive the click: revoking it in
+    // the same tick cancelled the download, and the marks existed only in
+    // this browser.
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(function () {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 800);
   }
   document.getElementById('exportBtn').addEventListener('click', download);
 
   document.getElementById('copyBtn').addEventListener('click', function () {
-    var txt = JSON.stringify({ exportedAt: new Date().toISOString(), fingerprint: data.sourceFingerprint, marks: marks });
+    var txt = JSON.stringify(exportPayload());
+    if (!navigator.clipboard || !navigator.clipboard.writeText) {
+      showWarning('This browser will not copy to the clipboard. Use Export JSON instead.');
+      return;
+    }
     navigator.clipboard.writeText(txt).then(function () {
       document.getElementById('copyBtn').textContent = 'Copied ✓';
       setTimeout(function () { document.getElementById('copyBtn').textContent = 'Copy JSON'; }, 1500);
+    }, function () {
+      showWarning('The clipboard was refused. Use Export JSON instead — the marks are still here.');
     });
   });
 
   document.getElementById('importBtn').addEventListener('click', function () {
     var txt = window.prompt('Paste a previously exported JSON to merge:');
     if (!txt) return;
+    var parsed;
     try {
-      var parsed = JSON.parse(txt);
+      parsed = JSON.parse(txt);
       if (!parsed || typeof parsed.marks !== 'object') throw new Error('no marks');
-      Object.assign(marks, parsed.marks);
-      save();
-      window.location.reload();
     } catch (e) {
       window.alert('Could not parse that JSON.');
+      return;
     }
+    // The export names the catalogue it was made against. If that is not
+    // this one, the ids mean different things — say so instead of merging
+    // quietly.
+    if (parsed.fingerprint && parsed.fingerprint !== data.sourceFingerprint) {
+      showWarning('That export was made against a different catalogue (fingerprint '
+        + parsed.fingerprint + ', this one is ' + data.sourceFingerprint + '). '
+        + 'Only marks that still match a current row were merged.');
+    }
+    var merged = 0, skipped = 0;
+    Object.keys(parsed.marks).forEach(function (k) {
+      if (!currentIds[k]) { skipped++; return; }
+      marks[k] = parsed.marks[k];
+      merged++;
+    });
+    save();
+    if (skipped) {
+      showWarning(skipped + ' mark' + (skipped === 1 ? '' : 's') + ' in that export did not match '
+        + 'any current row and were not merged.');
+    }
+    window.location.reload();
   });
+
+  var orphans = orphanCount();
+  if (orphans) {
+    showWarning(orphans + ' saved mark' + (orphans === 1 ? '' : 's') + ' refer'
+      + (orphans === 1 ? 's' : '') + ' to text that has changed or been withdrawn. '
+      + 'They are not counted and are not exported.');
+  }
+  renderWarning();
 
   updateProgress();
 })();

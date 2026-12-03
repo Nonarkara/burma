@@ -19,7 +19,7 @@ var toggle = document.getElementById('questToggle');
 if (!panel || !toggle) return;
 
 var catalogue = null;      // { scenarios, traits, traitLabels }
-var state = { view: 'list', quest: null, result: null };
+var state = { view: 'list', quest: null, result: null, questStartedAt: null };
 var loading = false;
 
 function lang() {
@@ -115,6 +115,13 @@ function renderList() {
 
 function openQuest(scenario) {
   state.view = 'play';
+  // The clock starts when the situation is opened, not when the answer is
+  // sent. A start stamped at submit time is always ~zero, so the duration
+  // the platform reports is not the time the user actually spent. Re-opening
+  // the same situation (a language change, a retry) keeps the original start.
+  if (!state.quest || state.quest.id !== scenario.id) {
+    state.questStartedAt = new Date().toISOString();
+  }
   state.quest = scenario;
   state.result = null;
   clear();
@@ -160,7 +167,7 @@ function submit(choiceId, button) {
     questId: scenario.id,
     questVersion: scenario.version,
     selectionPath: [choiceId],
-    startedAt: new Date().toISOString(),
+    startedAt: state.questStartedAt,
     completedAt: new Date().toISOString(),
   };
 
@@ -175,12 +182,43 @@ function submit(choiceId, button) {
       return res.json().then(function (data) { return { status: res.status, data: data }; });
     })
     .then(function (r) {
-      if (!r.data || r.data.ok !== true) throw new Error(r.data && r.data.error ? r.data.error : 'bad_payload');
+      if (!r.data || r.data.ok !== true) {
+        var code = (r.data && r.data.error) || 'bad_payload';
+        if (code === 'stale_catalogue' || code === 'quest_version_mismatch') {
+          // The catalogue on this page is older than the server's. Retrying
+          // the same copy would fail the same way forever, so drop it and
+          // fetch the current one before asking the user to choose again.
+          refreshAfterStale(scenario);
+          return;
+        }
+        throw new Error(code);
+      }
       renderResult(scenario, choiceId, r.data);
     })
     .catch(function (err) {
       renderFailure(scenario, choiceId, err && err.message);
     });
+}
+
+// The server refused because the situations changed under the reader. Show
+// the current catalogue, keep the situation if it still exists, and say
+// plainly that the choice was not scored.
+function refreshAfterStale(scenario) {
+  catalogue = null;
+  loadCatalogue()
+    .then(function () {
+      var fresh = null;
+      catalogue.scenarios.forEach(function (s) { if (s.id === scenario.id) fresh = s; });
+      if (!fresh) { renderList(); return; }
+      openQuest(fresh);
+      var notice = el('p', 'questlist__failure');
+      notice.appendChild(el('strong', '', label('The situations changed. ', 'အခြေအနေများ ပြောင်းလဲသွားပါသည်။ ')));
+      notice.appendChild(document.createTextNode(label(
+        'Your choice was not scored. The list below is current — choose again.',
+        'သင့်ရွေးချယ်မှုကို အမှတ်ပေးခြင်း မဖြစ်သေးပါ။ အောက်ရှိ စာရင်းသည် ချက်ချင်းသောသည်။ ထပ်မံရွေးချယ်ပါ။')));
+      panel.insertBefore(notice, panel.firstChild);
+    })
+    .catch(renderError);
 }
 
 function renderResult(scenario, choiceId, data) {

@@ -918,6 +918,24 @@ export const SCENARIOS = [
   },
 ];
 
+// A path is scoreable only when every step is a choice this catalogue
+// actually offers. A browser holding an older catalogue refers to a choice
+// id that was renamed or removed — that is a stale catalogue, not a score.
+//
+// Every element is checked, not only the last one: the final step decides
+// the score, but an unknown step anywhere means the browser is out of date,
+// and the answer it would get back is a verdict for a question the user
+// never saw.
+export function validateSelectionPath(quest, selectionPath) {
+  if (!Array.isArray(selectionPath) || selectionPath.length === 0) {
+    return { ok: false, error: 'invalid_selection_path' };
+  }
+  const known = new Set(quest.choices.map((c) => c.id));
+  const unknown = selectionPath.filter((id) => !known.has(id));
+  if (unknown.length) return { ok: false, error: 'stale_catalogue', unknown };
+  return { ok: true };
+}
+
 export function scoreQuest(quest, selectionPath) {
   const weights = { systems_thinking: 0, empathy: 0, analytical_grit: 0, collaboration: 0 };
   const finalChoiceId = selectionPath[selectionPath.length - 1];
@@ -927,7 +945,11 @@ export function scoreQuest(quest, selectionPath) {
   }
   let dominant = TRAITS[0];
   for (const k of TRAITS) if (weights[k] > weights[dominant]) dominant = k;
-  return { weights, dominant, choice };
+  // `valid` is false when the path named no choice this quest offers. The
+  // weights are then all zero and `dominant` is only the first trait in
+  // order — it is not a finding about the player, and the caller must not
+  // present it as one.
+  return { weights, dominant, choice, valid: Boolean(choice) };
 }
 
 export function dominantOutcome(quest, dominantTrait) {

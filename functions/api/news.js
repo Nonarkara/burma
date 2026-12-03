@@ -69,6 +69,16 @@ function geocode(text) {
   return null;
 }
 
+// Region classification for a live wire story.
+//
+// Myanmar stays Myanmar. A story that names an ASEAN member state — or
+// ASEAN itself — is an ASEAN story, because that is the region the reader
+// lives in next door. Without this the ASEAN filter could only ever match
+// the demonstration corpus: the live feed never emitted that region, so the
+// filter returned "no items" every single time.
+const ASEAN_NAMES = /(asean|vietnam|laos|cambodia|malaysia|indonesia|indonesian|singapore|philippines|brunei|timor[\s-]?leste|thailand|\bthai\b|ထိုင်း|အာဆီယံ)/i;
+const MYANMAR_NAMES = /(myanmar|burma|မြန်မာ)/i;
+
 function parseFeed(xml, feed) {
   const out = [];
   const items = String(xml || '').match(/<item[\s>][\s\S]*?<\/item>/g) || [];
@@ -101,7 +111,12 @@ function parseFeed(xml, feed) {
     const parsed = dateRaw ? Date.parse(dateRaw) : NaN;
     if (!Number.isNaN(parsed)) ts = new Date(parsed).toISOString();
     const loc = geocode(title);
-    const diaspora = loc?.country === 'TH' || /thailand|thai |ထိုင်း/i.test(text);
+    // A feed may declare its own region (the migrant-rights wires are
+    // diaspora by definition). Otherwise the story decides: Myanmar first,
+    // then ASEAN, then the rest of the world.
+    const isMyanmar = loc?.country === 'MM' || MYANMAR_NAMES.test(text);
+    const isAsean = !isMyanmar && ASEAN_NAMES.test(text);
+    const region = feed.region || (isMyanmar ? 'mm' : isAsean ? 'asean' : 'world');
     const topics = new Set(['live', ...(feed.topics || [])]);
     if (/work.?permit|visa|migrant|labou?r|employment|recruit|wage|အလုပ်|ဗီဇာ|ရွှေ့ပြောင်း/i.test(text)) topics.add('employment');
     if (/scholarship|training|education|university|ပညာသင်|သင်တန်း|ပညာရေး/i.test(text)) topics.add('learning');
@@ -114,7 +129,7 @@ function parseFeed(xml, feed) {
       id: 'live-' + feed.source.toLowerCase() + '-' + Math.abs([...link].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7)).toString(36).slice(0, 10),
       ts,
       lang: feed.lang || 'en',
-      region: feed.region || (diaspora ? 'diaspora' : loc?.country === 'MM' || /myanmar|burma|မြန်မာ/i.test(text) ? 'mm' : 'world'),
+      region: region,
       source: feed.source, sourceLabel: feed.sourceLabel, sourceShort: feed.sourceShort,
       topics: [...topics],
       location: loc,
@@ -190,10 +205,17 @@ export async function onRequestGet(context) {
   // Dedupe live by normalized title. Unicode-aware: the old ASCII `\W+`
   // regex collapsed every Burmese title to whitespace, wrongly deduping
   // distinct Burmese items against each other.
+  //
+  // The key is the title alone, so one story carried by two wires appears
+  // once. A short, generic headline is not distinctive enough to merge on:
+  // two different stories called "Live updates" are two stories. Those keep
+  // their URL in the key, so they both survive.
   const seen = new Set();
   live = live.filter((it) => {
     const words = (it.title_en + ' ' + it.title_my).match(/[\p{L}\p{N}]+/gu) || [];
-    const key = words.join(' ').toLowerCase() + '|' + it.url;
+    const title = words.join(' ').toLowerCase();
+    const distinctive = words.length >= 4 && title.length >= 20;
+    const key = distinctive ? title : title + '|' + it.url;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

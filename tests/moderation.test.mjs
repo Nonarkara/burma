@@ -2,10 +2,12 @@
 //
 // The ban list is public to the community so a banned member (and
 // everyone else) can see why. Apply / lift requires the caller to be in
-// env.MODS AND present a matching X-Pirchchat-Identity header. We test
-// the auth shape and the failure cases (no mod list, wrong caller, bad
-// pubkey shape). The DB-write happy path is covered in the live smoke
-// run.
+// env.MODS, present a matching X-Pirchchat-Identity header, AND present the
+// server's mod secret. The pubkey alone is not a credential: a moderator's
+// network id rides in every message they write, so anyone who has seen one
+// could replay it. We test the auth shape and the failure cases (no mod
+// list, wrong caller, replayed pubkey without the secret, bad pubkey
+// shape). The DB-write happy path is covered in the live smoke run.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,7 +25,8 @@ const workerSource = fs.readFileSync('chat-worker/src/index.js', 'utf8')
   .replaceAll("'./limits.js'", JSON.stringify(limitsUrl));
 const { default: worker } = await import('data:text/javascript;base64,' + Buffer.from(workerSource).toString('base64'));
 
-const envMods = (mods) => ({ MODS: mods, ALLOWED_ORIGINS: 'https://test.local', DB: workingDB() });
+const MOD_SECRET = 'mod-secret-value';
+const envMods = (mods) => ({ MODS: mods, MOD_SECRET, ALLOWED_ORIGINS: 'https://test.local', DB: workingDB() });
 const workingDB = () => {
   const tables = new Map();
   const tablesCreated = new Set();
@@ -52,7 +55,10 @@ function makeReq(url, init = {}) {
 }
 
 function call(path, init = {}, env = envMods('mod_alice'), reqOrigin = 'https://test.local') {
-  const headers = Object.assign({ 'Origin': reqOrigin }, init.headers || {});
+  const headers = Object.assign(
+    { 'Origin': reqOrigin, 'X-Pirchchat-Mod-Secret': MOD_SECRET },
+    init.headers || {},
+  );
   return worker.fetch(makeReq(path, Object.assign({}, init, { headers })), env, { waitUntil() {}, passThroughOnException() {} });
 }
 
@@ -84,6 +90,30 @@ test('ban apply rejects a caller not in the mod list', async () => {
   assert.equal(r.status, 403);
   const j = await r.json();
   assert.equal(j.error, 'not_a_mod');
+});
+
+test('a replayed moderator pubkey without the secret cannot ban anyone', async () => {
+  // A moderator's network id is broadcast in every message they write, so
+  // it is not a secret. Without the server-side secret, that id must not
+  // be enough to remove somebody from the community.
+  const r = await call('/api/moderation/ban', {
+    method: 'POST',
+    headers: { 'X-Pirchchat-Identity': 'mod_alice', 'X-Pirchchat-Mod-Secret': '' },
+    body: JSON.stringify({ pubkey: 'user_x', reason: 'spam' }),
+  });
+  assert.equal(r.status, 403);
+  const j = await r.json();
+  assert.equal(j.error, 'not_a_mod');
+});
+
+test('no secret configured means no mod action is possible', async () => {
+  const r = await call('/api/moderation/ban', {
+    method: 'POST',
+    headers: { 'X-Pirchchat-Identity': 'mod_alice', 'X-Pirchchat-Mod-Secret': '' },
+    body: JSON.stringify({ pubkey: 'user_x', reason: 'spam' }),
+  }, { MODS: 'mod_alice', MOD_SECRET: '', ALLOWED_ORIGINS: 'https://test.local', DB: workingDB() });
+  assert.equal(r.status, 403);
+  assert.equal((await r.json()).error, 'not_a_mod');
 });
 
 test('ban apply rejects a missing pubkey', async () => {

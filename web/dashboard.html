@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pirchchat — Dashboard</title>
 <meta name="description" content="A Burmese-language community in Thailand. Public rooms, mutual support, source-linked opportunities, RSS headlines and a world map.">
-<link rel="stylesheet" href="dashboard.css?v=312bb1244e">
+<link rel="stylesheet" href="dashboard.css?v=7eb007944c">
+<link rel="stylesheet" href="watch-stage.css?v=316673aba9">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;700&family=IBM+Plex+Serif:ital,wght@0,400;0,700;1,400;1,700&family=Noto+Sans+Myanmar:wght@400;500;700&display=swap" rel="stylesheet">
@@ -57,7 +58,7 @@
       <button type="button" class="toolbar__btn is-pressed" data-layer-toggle="news" title="News incident markers" data-en="● News" data-my="● သတင်း">● News</button>
       <button type="button" class="toolbar__btn" data-layer-toggle="support" title="Public support and transit reference points" data-en="● Support" data-my="● ကူညီ">● Support</button>
       <button type="button" class="toolbar__btn" data-layer-toggle="diaspora" title="Places in Thailand named in Burmese (OpenStreetMap) — city exonyms, border posts, offices; not a community-centre registry" data-en="● MY-named" data-my="● မြန်မာအမည်">● မြန်မာအမည်</button>
-      <button type="button" class="toolbar__btn is-pressed" data-layer-toggle="cities" title="City markers" data-en="● Cities" data-my="● မြို့">● Cities</button>
+      <button type="button" class="toolbar__btn" data-layer-toggle="cities" title="City markers" data-en="● Cities" data-my="● မြို့">● Cities</button>
       <button type="button" class="toolbar__btn is-pressed" data-layer-toggle="radio" title="Burmese radio streams (click to play)" data-en="● Radio" data-my="● ရေဒီယို">● Radio</button>
       <button type="button" class="toolbar__btn is-pressed" data-layer-toggle="tv" title="Burmese TV channels (click for info)" data-en="● TV" data-my="● ရုပ်သံ">● TV</button>
       <button type="button" class="toolbar__btn is-pressed" data-layer-toggle="rain" title="Ground rain radar overlay (RainViewer)" data-en="● Rain" data-my="● မိုး">● Rain</button>
@@ -146,7 +147,7 @@
     </div>
 
     <div class="statusbar" aria-label="Map status bar">
-      <span class="statusbar__item"><span class="led led--on" aria-hidden="true"></span><span id="mapStatus">Esri imagery · Asia</span></span>
+      <span class="statusbar__item"><span class="led led--on" aria-hidden="true"></span><span id="mapStatus">Esri imagery · Asia</span><span id="mapFlash" class="statusbar__flash" role="status" aria-live="polite"></span></span>
       <span class="statusbar__spacer"></span>
       <button type="button" class="statusbar__item statusbar__lang" id="langToggle" title="Switch interface language / ဘာသာ ပြောင်းရန်">မြန်မာ · English</button>
       <span class="statusbar__item">MapLibre + Esri + RainViewer + OpenSky</span>
@@ -294,6 +295,20 @@
 </div>
 
 <!-- ===== IDENTITY MODAL (first visit) ===== -->
+<!-- ===== WATCH TOGETHER STAGE — room-wide, one channel at a time ===== -->
+<section class="watch-stage" id="watchStage" hidden aria-label="Watch together">
+  <header class="watch-stage__bar">
+    <span class="titlebar__dot" aria-hidden="true"></span>
+    <h3 class="watch-stage__title">Watch together</h3>
+    <span class="titlebar__spacer"></span>
+    <button type="button" class="watch-stage__stop" aria-label="Stop watching">×</button>
+  </header>
+  <div class="watch-stage__body">
+    <video class="watch-stage__video" controls playsinline muted></video>
+    <p class="watch-stage__note">Live Burmese TV — everyone synced to the same channel</p>
+  </div>
+</section>
+
 <div class="modal" id="identityModal" hidden>
   <div class="modal__panel">
     <div class="titlebar">
@@ -349,7 +364,7 @@
     </div>
     <nav class="menubar" id="guideTabs" aria-label="Guide sections">
       <button type="button" class="menubar__item menubar__item--active" data-guide="all" data-en="All" data-my="အားလုံး">All</button>
-      <button type="button" class="menubar__item" data-guide="jobs" data-en="Jobs · Visa" data-my="အလုပ် · ဗီဇာ">Jobs · Visa</button>
+      <button type="button" class="menubar__item" data-guide="jobs-cards" data-en="Jobs · Visa" data-my="အလုပ် · ဗီဇာ">Jobs · Visa</button>
       <button type="button" class="menubar__item" data-guide="sharing" data-en="Health" data-my="ကျန်းမာရေး">Health</button>
       <button type="button" class="menubar__item" data-guide="housing" data-en="Housing" data-my="အိုးအိမ်">Housing</button>
       <button type="button" class="menubar__item" data-guide="learning" data-en="Learning" data-my="သင်ယူမှု">Learning</button>
@@ -377,10 +392,11 @@
 
 <script src="survival.js?v=53d434d9f1"></script>
 <script src="data/opportunity-safety.js?v=c866f89274"></script>
+<script src="data/area-geometry.js?v=53ba93b404"></script>
 <script src="data/diaspora-places.js?v=67499ae065"></script>
-<script src="dashboard.js?v=ca69b52a6f"></script>
-<script src="chat-client.js?v=f0e1a4e087"></script>
-<script src="chrome.js?v=fce03b1546"></script>
-<script src="quest.js?v=6e6ead8e96"></script>
+<script src="dashboard.js?v=4b7de4fc3c"></script>
+<script src="chat-client.js?v=c3b56841a6"></script>
+<script src="chrome.js?v=2a8d4fa0ce"></script>
+<script src="quest.js?v=9dc0f30b0a"></script>
 </body>
 </html>

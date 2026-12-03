@@ -212,7 +212,10 @@
         } else if (act === 'event') {
           appendServerMessage(events.length ? 'Recent events: ' + events.slice(-5).join(' | ') : 'No events yet this session.');
         } else if (act === 'engage') {
-          input.value = 'မင်္ဂလာပါ everyone — I am new here. ';
+          // Add the greeting to whatever is already written. Replacing the
+          // field threw away whatever the person had typed.
+          var greeting = 'မင်္ဂလာပါ everyone — I am new here. ';
+          input.value = input.value ? input.value + ' ' + greeting : greeting;
           input.focus();
         } else if (act === 'filesend') {
           appendServerMessage('Images attach in the dashboard (paperclip button). Opening dashboard…');

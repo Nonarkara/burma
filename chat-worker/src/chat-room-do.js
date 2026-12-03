@@ -68,6 +68,11 @@ const WATCH_HOSTS = new Set([
   'www.youtube-nocookie.com',
   'vimeo.com',
   'player.vimeo.com',
+  // The two measured Burmese-language streams. Their manifests use relative
+  // segment paths, so the segments come from these same hosts. Without them
+  // the TV card's "watch together" button could only ever be refused.
+  'live-stream.dvb.no',
+  'thaipbs-live.cdn.byteark.com',
 ]);
 
 function publicWatchUrl(value) {
@@ -210,6 +215,10 @@ export class ChatRoomDO {
     const url = new URL(request.url);
     const path = url.pathname;
     const roomId = this.ctx.id.toString();
+    // The origin the reader reached us on. Attachments must come back on
+    // that same origin, so a stored image can never point at a stranger's
+    // server.
+    this.publicOrigin = url.origin;
 
     // Refuse a full room before the D1 history read. A rejected upgrade
     // should not keep the object busy loading messages it will not send.
@@ -429,6 +438,18 @@ export class ChatRoomDO {
     try { data = JSON.parse(raw); } catch (e) { return; }
     if (!data || typeof data !== 'object') return;
     if (data.type !== 'message') return;
+    // The ban list applies to every way of writing to a room. It used to be
+    // consulted only on the REST path, so a banned member could post over
+    // the socket and the message was stored and broadcast like any other.
+    // The identity here is the one the socket claims, which is the same
+    // value the REST path checks — the browser-generated network id, not a
+    // signature. It is not proof of identity; it is the key the ban list
+    // is written in.
+    const claimed = String(data.author_pubkey || '').slice(0, 128);
+    if (claimed && (await this.isBanned(claimed))) {
+      session.ws.send(JSON.stringify({ type: 'error', error: 'banned' }));
+      return;
+    }
     const message = await this.handlePost({ ...data, author_name: session.identity }, session.rateKey);
     if (!message) session.ws.send(JSON.stringify({ type: 'error', error: 'rate_limited' }));
   }
@@ -453,6 +474,19 @@ export class ChatRoomDO {
     const plain = {};
     for (const [key, stamps] of this.messageTimes) plain[key] = stamps.slice();
     try { await storage.put(RATE_WINDOW_KEY, plain); } catch (e) {}
+  }
+
+  // An attachment must live on our own CDN. The origin the reader reached
+  // us on is the one the upload came back on, so the two must agree.
+  isOwnCdnImage(value) {
+    const v = String(value || '');
+    if (v.startsWith('/cdn/uploads/')) return true;
+    try {
+      const u = new URL(v);
+      if (u.protocol !== 'https:') return false;
+      if (!u.pathname.startsWith('/cdn/uploads/')) return false;
+      return Boolean(this.publicOrigin) && u.origin === this.publicOrigin;
+    } catch (e) { return false; }
   }
 
   async handlePost(body, rateKey) {
@@ -491,7 +525,10 @@ export class ChatRoomDO {
     const ts = now;
 
     if (!bodyHtml && !imageUrl) throw Object.assign(new Error('empty_message'), {status:400});
-    if (imageUrl && !/^https?:\/\/[^/]+\/cdn\/uploads\//.test(imageUrl) && !imageUrl.startsWith('/cdn/uploads/')) {
+    if (imageUrl && !this.isOwnCdnImage(imageUrl)) {
+      // An attachment must come from our own bucket. The old check only
+      // looked at the path, so any host could be named — a reader's browser
+      // would then fetch a stranger's server and hand it their IP address.
       throw Object.assign(new Error('invalid_image'), {status:400});
     }
 

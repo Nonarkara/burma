@@ -13,11 +13,15 @@ const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function flashLeft(text) {
-  const sb = $('.dash__left .statusbar .statusbar__item');
-  if (!sb) return;
-  const orig = sb.textContent;
-  sb.textContent = text;
-  setTimeout(() => { sb.textContent = orig; }, 2600);
+  // One owner for the transient status message. dashboard.js owns the slot;
+  // chrome.js only asks for it. This function used to overwrite the whole
+  // status-bar item, which destroyed the connection LED and the basemap
+  // label element — and with them, every later basemap update.
+  if (window.__pirchFlashStatus) return window.__pirchFlashStatus(text);
+  const slot = document.getElementById('mapFlash');
+  if (!slot) return;
+  slot.textContent = text;
+  setTimeout(() => { slot.textContent = ''; }, 2600);
 }
 
 function download(name, text) {
@@ -254,7 +258,11 @@ function renderGuide() {
   if (guideFilter === 'phrases') return renderPhrases(body, S);
   if (guideFilter === 'hotlines') return renderHotlines(body, S);
   if (guideFilter === 'jobs') return renderJobs(body, S);
-  const cards = S.GUIDE.filter((g) => guideFilter === 'all' || g.topic === guideFilter);
+  // "Jobs · Visa" shows the jobs-topic guide cards; "Jobs" shows the job
+  // boards and the good-job checklist. They were one key, so both tabs lit
+  // up together and the jobs cards could not be reached at all.
+  const topic = guideFilter === 'jobs-cards' ? 'jobs' : guideFilter;
+  const cards = S.GUIDE.filter((g) => topic === 'all' || g.topic === topic);
   if (!cards.length) { body.innerHTML = '<p><em>No cards in this section.</em></p>'; return; }
   body.innerHTML = cards.map((g) => {
     const calc = g.cost === 'CALCULATOR'
@@ -475,19 +483,39 @@ document.addEventListener('DOMContentLoaded', function () {
   applyLang(storedLang);
 
   // Mention beep on incoming WS messages
-  const origAppend = window.__pirchchatClient;
-  setInterval(() => {
+  //
+  // Every message that arrives must be heard, not only the newest one. The
+  // old check looked at the last message alone, so when two messages landed
+  // inside one polling window and only the later one mentioned you, the
+  // earlier mention was never inspected — a silent mention.
+  let beepSeen = new Set();
+  let beepRoom = null;
+  window.__pirchCheckMentions = function checkMentions() {
     try {
+      const st = (window.__pirchBeepState = window.__pirchBeepState || { seen: new Set(), room: null });
       const c = window.__pirchchatClient && window.__pirchchatClient.state;
       const name = c && c.identity && c.identity.name;
       if (!c || !name || !c.history || !c.history.length) return;
-      const last = c.history[c.history.length - 1];
-      if (!last || last._beeped) return;
-      last._beeped = true;
-      if (last.author_pubkey !== c.identity.network &&
-          String(last.body_html || '').toLowerCase().includes(String(name).toLowerCase())) beep();
+      if (st.room !== c.currentRoom) {
+        // A new room: everything already loaded was there before the reader
+        // arrived, so it is the baseline and must not beep.
+        st.room = c.currentRoom;
+        st.seen = new Set(c.history.map((m) => m && m.id).filter(Boolean));
+        return;
+      }
+      for (const m of c.history) {
+        if (!m || !m.id || st.seen.has(m.id)) continue;
+        st.seen.add(m.id);
+        if (m.author_pubkey !== c.identity.network &&
+            String(m.body_html || '').toLowerCase().includes(String(name).toLowerCase())) beep();
+      }
+      if (st.seen.size > 400) {
+        // The set only needs to remember messages still in the history.
+        st.seen = new Set(c.history.map((m) => m && m.id).filter(Boolean));
+      }
     } catch (e) {}
-  }, 1500);
+  };
+  setInterval(window.__pirchCheckMentions, 1500);
 });
 
 })();

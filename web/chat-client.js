@@ -239,6 +239,23 @@ function handleWsMessage(roomId, data) {
     state.history = [...merged.values()].sort((a, b) => a.ts - b.ts).slice(-200);
     state.seenMessageIds = new Set(state.history.map((m) => m.id));
     renderMessages();
+    // A crisis phrase that was said while you were away still needs the
+    // banner. The live path checked; the replayed one did not.
+    state.history.forEach((m) => maybeCrisis(m.body_html));
+    return;
+  }
+  if (data.type === 'error') {
+    // The server refused something and said so. These frames used to be
+    // dropped on the floor, so a rate-limited writer saw nothing at all.
+    const why = data.error || 'unknown';
+    const text = why === 'rate_limited'
+      ? 'Slow down — the room takes a few messages a minute.'
+      : why === 'banned'
+        ? 'This account is banned from this room.'
+        : why === 'payload_too_large'
+          ? 'That message was too long for the room.'
+          : 'The room refused that: ' + why;
+    appendSystemMessage(text);
     return;
   }
   if (data.type === 'message') {
@@ -421,26 +438,47 @@ function renderWatchStage(watch) {
   const stage = document.getElementById('watchStage');
   if (!stage) return;
   const target = watch && safeLink(watch.url);
-  if (target && target.startsWith('https://')) {
-    const video = stage.querySelector('video');
-    if (video) {
-      video.pause();
-      video.removeAttribute('src');
-      video.hidden = watch.kind !== 'hls';
-      if (!video.hidden) { video.src = target; video.play().catch(() => {}); }
+  const video = stage.querySelector('video');
+  // Tear down whatever was playing before. Leaving an Hls instance attached
+  // would keep fetching a channel nobody is watching.
+  if (stage._hls) { try { stage._hls.destroy(); } catch (e) {} stage._hls = null; }
+  if (target && video) {
+    video.pause();
+    video.removeAttribute('src');
+    video.hidden = watch.kind !== 'hls';
+    if (!video.hidden) {
+      if (video.canPlayType && video.canPlayType('application/vnd.apple.mpegurl')) {
+        // Safari plays HLS natively.
+        video.src = target;
+        video.play().catch(() => {});
+      } else if (window.Hls && window.Hls.isSupported()) {
+        // Everywhere else the manifest has to be fetched and demuxed.
+        const hls = new window.Hls();
+        hls.loadSource(target);
+        hls.attachMedia(video);
+        stage._hls = hls;
+      } else {
+        video.src = target;
+        video.play().catch(() => {});
+      }
     }
-    stage.hidden = false;
-    const title = stage.querySelector('.watch-stage__title');
-    if (title) title.textContent = watch.name || 'Watch together';
-    const stopBtn = stage.querySelector('.watch-stage__stop');
-    if (stopBtn) {
-      stopBtn.onclick = async () => {
-        try {
-          await api('/api/rooms/' + encodeURIComponent(state.currentRoom) + '/watch', { method: 'POST', body: JSON.stringify({ stop: true }) });
-          renderWatchStage(null);
-        } catch (e) { appendSystemMessage('Could not stop: ' + e.message); }
-      };
-    }
+  }
+  if (!target || !watch) {
+    stage.hidden = true;
+    if (video) { video.pause(); video.removeAttribute('src'); }
+    return;
+  }
+  stage.hidden = false;
+  const title = stage.querySelector('.watch-stage__title');
+  if (title) title.textContent = watch.name || 'Watch together';
+  const stopBtn = stage.querySelector('.watch-stage__stop');
+  if (stopBtn) {
+    stopBtn.onclick = async () => {
+      try {
+        await api('/api/rooms/' + encodeURIComponent(state.currentRoom) + '/watch', { method: 'POST', body: JSON.stringify({ stop: true }) });
+        renderWatchStage(null);
+      } catch (e) { appendSystemMessage('Could not stop: ' + e.message); }
+    };
     const note = stage.querySelector('.watch-stage__note');
     if (note) {
       note.textContent = '';
@@ -448,10 +486,6 @@ function renderWatchStage(watch) {
       link.href = target; link.target = '_blank'; link.rel = 'noopener noreferrer';
       link.textContent = 'Open shared video'; note.appendChild(link);
     }
-  } else {
-    const video = stage.querySelector('video');
-    if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
-    stage.hidden = true;
   }
 }
 

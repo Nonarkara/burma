@@ -148,3 +148,28 @@ test('dated opportunity cards expire and contradictory provider dates stay uncon
   const after = communityBriefs(Date.parse('2026-10-31T00:00:00+07:00'));
   assert.equal(after.find((i) => i.id === 'afmam-eas-2026').status, 'closed');
 });
+
+test('one story carried by two wires appears once', async () => {
+  const original = globalThis.fetch;
+  try {
+    const story = '<item><title>Migrant worker legal training in Thailand expands to three provinces</title>'
+      + '<link>https://publisher.example.org/story</link>'
+      + '<pubDate>Thu, 22 Oct 2026 00:00:00 GMT</pubDate><description>Report.</description></item>';
+    globalThis.fetch = async (url) => String(url).includes('irrawaddy.com/feed')
+      ? new Response('<rss><channel>' + story.replace('publisher.example.org', 'irrawaddy.example') + '</channel></rss>')
+      : new Response('<rss><channel>' + story + '</channel></rss>');
+    const body = await (await onRequestGet({ request: new Request('https://site.test/api/news') })).json();
+    assert.equal(body.items.length, 1, 'the same story from two wires must appear once');
+  } finally { globalThis.fetch = original; }
+});
+
+test('two different stories with a short shared headline both survive', async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url) => String(url).includes('irrawaddy.com/feed')
+      ? new Response('<rss><channel><item><title>Live updates</title><link>https://a.example/one</link><pubDate>Thu, 22 Oct 2026 00:00:00 GMT</pubDate><description>One.</description></item></channel></rss>')
+      : new Response('<rss><channel><item><title>Live updates</title><link>https://b.example/two</link><pubDate>Thu, 22 Oct 2026 00:00:00 GMT</pubDate><description>Two.</description></item></channel></rss>');
+    const body = await (await onRequestGet({ request: new Request('https://site.test/api/news') })).json();
+    assert.equal(body.items.length, 2, 'a generic headline must not merge two different stories');
+  } finally { globalThis.fetch = original; }
+});

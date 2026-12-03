@@ -36,6 +36,15 @@ body {
 .progress { font-family: var(--font-mono); font-size: 12px; color: var(--ink-muted); margin: 0 0 14px; }
 .progress strong { color: var(--ink); }
 
+/* A storage or import problem the reviewer must see. Silence here would
+   let a reviewer's work disappear without a word. */
+.warn {
+  font-family: var(--font-mono); font-size: 12px; color: var(--negative);
+  border: 1px solid var(--negative); background: var(--paper);
+  padding: 8px 10px; margin: 0 0 14px;
+}
+.warn[hidden] { display: none; }
+
 .tester {
   border: 1px solid var(--rule); background: var(--chrome);
   padding: 10px 12px; margin-bottom: 18px;
