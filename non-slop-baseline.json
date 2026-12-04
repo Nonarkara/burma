@@ -1,0 +1,61 @@
+{
+  "note": "These findings existed when the design law was adopted in this repository. They are a WORK QUEUE, not a clearance and not a naming. A naming has an owner, a reason, an anchor and an expiry; this file has none of those. Every entry stays here until it is fixed, or until STYLE.md names the choice on purpose (owner, reason, anchor, expiry). The gate does not fail on these, and it does fail on anything new. The key is the rule and the file, not the line: a line moves when the file is edited, and a queue that empties itself when the code shifts is not a queue.",
+  "created": "2026-12-04",
+  "tool": "non-slop",
+  "entries": [
+    {
+      "key": "accent-border-card@web/dashboard.css",
+      "rule": "accent-border-card",
+      "file": "web/dashboard.css",
+      "severity": "P2"
+    },
+    {
+      "key": "emoji-icons@web/room.html",
+      "rule": "emoji-icons",
+      "file": "web/room.html",
+      "severity": "P1"
+    },
+    {
+      "key": "eyebrow-caps@web/dashboard.css",
+      "rule": "eyebrow-caps",
+      "file": "web/dashboard.css",
+      "severity": "P2"
+    },
+    {
+      "key": "eyebrow-caps@web/research.css",
+      "rule": "eyebrow-caps",
+      "file": "web/research.css",
+      "severity": "P2"
+    },
+    {
+      "key": "eyebrow-caps@web/style.css",
+      "rule": "eyebrow-caps",
+      "file": "web/style.css",
+      "severity": "P2"
+    },
+    {
+      "key": "type-scale@web/dashboard.css",
+      "rule": "type-scale",
+      "file": "web/dashboard.css",
+      "severity": "P2"
+    },
+    {
+      "key": "type-scale@web/research.css",
+      "rule": "type-scale",
+      "file": "web/research.css",
+      "severity": "P2"
+    },
+    {
+      "key": "type-scale@web/style.css",
+      "rule": "type-scale",
+      "file": "web/style.css",
+      "severity": "P2"
+    },
+    {
+      "key": "viewport@src/app/layout.tsx",
+      "rule": "viewport",
+      "file": "src/app/layout.tsx",
+      "severity": "P1"
+    }
+  ]
+}

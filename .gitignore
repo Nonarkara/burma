@@ -34,3 +34,6 @@ yarn-error.log*
 .wrangler/
 .claude/
 tmp/
+
+# non-slop render screenshots
+non-slop-shots/
