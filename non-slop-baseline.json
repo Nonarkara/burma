@@ -7,55 +7,64 @@
       "key": "accent-border-card@web/dashboard.css",
       "rule": "accent-border-card",
       "file": "web/dashboard.css",
-      "severity": "P2"
+      "severity": "P2",
+      "scope": "file"
     },
     {
       "key": "emoji-icons@web/room.html",
       "rule": "emoji-icons",
       "file": "web/room.html",
-      "severity": "P1"
+      "severity": "P1",
+      "scope": "file"
     },
     {
       "key": "eyebrow-caps@web/dashboard.css",
       "rule": "eyebrow-caps",
       "file": "web/dashboard.css",
-      "severity": "P2"
+      "severity": "P2",
+      "scope": "file"
     },
     {
       "key": "eyebrow-caps@web/research.css",
       "rule": "eyebrow-caps",
       "file": "web/research.css",
-      "severity": "P2"
+      "severity": "P2",
+      "scope": "file"
     },
     {
       "key": "eyebrow-caps@web/style.css",
       "rule": "eyebrow-caps",
       "file": "web/style.css",
-      "severity": "P2"
+      "severity": "P2",
+      "scope": "file"
     },
     {
       "key": "type-scale@web/dashboard.css",
       "rule": "type-scale",
       "file": "web/dashboard.css",
-      "severity": "P2"
+      "severity": "P2",
+      "scope": "file"
     },
     {
       "key": "type-scale@web/research.css",
       "rule": "type-scale",
       "file": "web/research.css",
-      "severity": "P2"
+      "severity": "P2",
+      "scope": "file"
     },
     {
       "key": "type-scale@web/style.css",
       "rule": "type-scale",
       "file": "web/style.css",
-      "severity": "P2"
+      "severity": "P2",
+      "scope": "file"
     },
     {
       "key": "viewport@src/app/layout.tsx",
       "rule": "viewport",
       "file": "src/app/layout.tsx",
-      "severity": "P1"
+      "severity": "P1",
+      "scope": "file"
     }
   ]
 }
