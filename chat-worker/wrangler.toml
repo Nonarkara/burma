@@ -5,8 +5,8 @@ compatibility_flags = ["web_socket_auto_reply_to_close"]
 
 # Daily digest auto-post — 23:00 UTC = 06:00 ICT, into #digest-today.
 [triggers]
-# GDELT refresh every six hours, independent of the room digest.
-crons = ["0 23 * * *", "25 5,11,17,23 * * *"]
+# Five-minute recovery check. Only incomplete six-hour slots fetch GDELT.
+crons = ["0 23 * * *", "*/5 * * * *"]
 
 [observability.logs]
 enabled = true

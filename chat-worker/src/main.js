@@ -7,8 +7,9 @@ export { ChatRoomDO, RateLimiterDO } from './index.js';
 export default {
   async scheduled(controller, env, ctx) {
     if (controller.cron === '0 23 * * *') return chat.scheduled(controller, env, ctx);
-    if (controller.cron === '25 5,11,17,23 * * *') {
-      ctx.waitUntil(refresh(env.UPLOADS, seed).then(result => console.log('[trends]', result)));
+    if (controller.cron === '*/5 * * * *' || controller.cron === '25 5,11,17,23 * * *') {
+      ctx.waitUntil(refresh(env.UPLOADS, seed, Date.now(), fetch, controller.scheduledTime)
+        .then(result => { if (!result.skipped) console.log('[trends]', result); }));
     }
   },
   async fetch(request, env, ctx) {

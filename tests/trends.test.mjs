@@ -91,3 +91,41 @@ test('the trend schedule does not post to a room and a cold Worker provides an a
   await Promise.all(jobs);
   assert.equal(chooseTrend(await get(),now).kind,'doc');
 });
+
+test('automatic checks recover a missed slot, then skip upstream work until the next slot', async () => {
+  let saved;
+  const bucket = {
+    get: async () => saved && { json: async () => JSON.parse(saved) },
+    put: async (_, value) => { saved = value; },
+  };
+  let calls = 0;
+  const request = async url => {
+    calls++;
+    if (url.includes('doc/doc')) return new Response('', { status: 429 });
+    return new Response('', { status: 404 });
+  };
+  const run = time => refresh(bucket, seed, time, request, time);
+  const at = now + DAY + 11 * 3600000 + 45 * 60000;
+  await run(at);
+  const snapshot = JSON.parse(saved);
+  assert.equal(snapshot.schedule.slot.slice(11,16), '11:25');
+  assert.equal(snapshot.docError,'http_429');
+  assert.equal(calls,2);
+  assert.ok((await run(at + 300000)).skipped);
+  assert.equal(calls,2);
+  await run(at + 6 * 3600000);
+  assert.equal(JSON.parse(saved).schedule.slot.slice(11,16),'17:25');
+  assert.equal(calls,4);
+});
+
+test('a broken archive preserves the prior series and spaces recovery attempts', async () => {
+  let saved;
+  const bucket = {get: async () => saved && {json: async () => JSON.parse(saved)},
+    put: async (_,value) => {saved=value;}};
+  const run = time => refresh(bucket, seed, time, async () => new Response('invalid'),time);
+  await assert.rejects(run(now));
+  assert.deepEqual(JSON.parse(saved).archive,seed);
+  assert.equal(JSON.parse(saved).schedule,undefined);
+  assert.ok((await run(now+300000)).skipped);
+  await assert.rejects(run(now+1800000));
+});

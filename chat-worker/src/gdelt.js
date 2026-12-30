@@ -60,9 +60,20 @@ export function parseTimeline(payload, now) {
   return { updatedAt: new Date(now).toISOString(), series: series.slice(-14) };
 }
 
-export async function refresh(bucket, seed, now = Date.now(), request = fetch) {
+// Six-hour windows start at 05:25, 11:25, 17:25 and 23:25 UTC.
+// Recheck the saved slot so a missed trigger never costs an entire window.
+const interval = 6 * 3600000;
+const offset = (5 * 60 + 25) * 60000;
+export function slotStart(now) {
+  return Math.floor((now - offset) / interval) * interval + offset;
+}
+
+export async function refresh(bucket, seed, now = Date.now(), request = fetch, scheduledTime = null) {
   const previous = await bucket.get(KEY);
   const state = previous ? await previous.json() : { archive: seed };
+  const slot = slotStart(scheduledTime ?? now);
+  if (scheduledTime !== null && (Date.parse(state.schedule?.slot) >= slot ||
+      Date.parse(state.retryAfter) > now)) return { skipped: true };
   try {
     const res = await request(DOC, { signal: AbortSignal.timeout(30000) });
     if (!res.ok) throw Error('http_' + res.status);
@@ -75,20 +86,36 @@ export async function refresh(bucket, seed, now = Date.now(), request = fetch) {
       ? error.message : 'unavailable';
   }
   state.checkedAt = new Date(now).toISOString();
+  // Do not mark an incomplete job successful. Bound retries if the
+  // archive host is unavailable or an invocation is interrupted.
+  if (scheduledTime !== null) state.retryAfter = new Date(now + 30 * 60000).toISOString();
   await bucket.put(KEY, JSON.stringify(state));
 
   // Keep the fallback warm even on a day the primary endpoint answers.
   // Limit catch-up to two files per invocation. Never join unlike metrics.
+  // Revalidate the bundled last day once on the first automatic refresh.
+  // This verifies decompression and storage even when today's export is pending.
+  let recheck = scheduledTime !== null && !state.schedule && state.archive.series.at(-1).date === iso(now - DAY);
   for (let i = 0; i < 2; i++) {
     const series = state.archive.series;
-    const date = iso(Math.max(Date.parse(series.at(-1).date) + DAY, now - 14 * DAY));
+    const date = recheck ? series.at(-1).date : iso(Math.max(Date.parse(series.at(-1).date) + DAY, now - 14 * DAY));
     if (date >= iso(now)) break;
     const res = await request(archiveUrl(date), { signal: AbortSignal.timeout(90000) });
-    if (res.status === 404) break; // yesterday's file is still being published
+    if (res.status === 404 && !recheck) break; // yesterday's file is still being published
     if (!res.ok || Number(res.headers.get('content-length')) > 16000000) throw Error('archive_unavailable');
     const point = await aggregate(new Uint8Array(await res.arrayBuffer()), date);
-    const recent = series.filter(p => p.date >= iso(now - 14 * DAY));
+    recheck = false;
+    const recent = series.filter(p => p.date >= iso(now - 14 * DAY) && p.date < date);
     state.archive = { updatedAt: new Date(now).toISOString(), series: [...recent, point].slice(-14) };
+    await bucket.put(KEY, JSON.stringify(state));
+  }
+  if (scheduledTime !== null) {
+    state.schedule = {
+      slot: new Date(slot).toISOString(),
+      triggeredAt: new Date(scheduledTime).toISOString(),
+      completedAt: new Date().toISOString(),
+    };
+    delete state.retryAfter;
     await bucket.put(KEY, JSON.stringify(state));
   }
   return { docError: state.docError, through: state.archive.series.at(-1).date };
