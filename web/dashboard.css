@@ -812,7 +812,6 @@ html, body {
   border-bottom: 1px solid var(--ink);
 }
 
-.tv-card__watch-together { min-height:24px; padding:3px 10px; }
 
 .tv-card__go:active {
   border-top-color: var(--ink);
@@ -2207,4 +2206,53 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outli
    it that way for readers whose OS asks for stillness. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* Broadcaster links and stream controls share the existing media panel. */
+a.radio__play { display: inline-grid; place-items: center; text-decoration: none; }
+.tv-card__watch-together, .tv-card__go {
+  display: inline-grid;
+  place-items: center;
+  min-height: 44px;
+  font-family: var(--font-system);
+  cursor: pointer;
+}
+.tv-card__watch-together {
+  background: var(--chrome);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  font-size: 12px;
+}
+.tv-card__watch { color: var(--paper); background: var(--ink); }
+.spark__head { flex-wrap: wrap; gap: 2px 8px; }
+
+/* Keep filters at their natural width. Smaller viewports scroll the strip. */
+.mediapanel__bar {
+  flex: 0 0 32px;
+  height: auto;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+.mediapanel__bar > *, .mediapanel__filters { flex-shrink: 0; }
+.mediapanel__bar button { min-height: 24px; }
+.mediapanel__title { flex-shrink: 1; }
+@media (max-width: 920px) {
+  .mediapanel__bar { flex-basis: 48px; }
+  .mediapanel__bar button { min-height: 44px; min-width: 44px; }
+}
+
+/* Let readers see the first headline alongside the trend on split screens. */
+.spark:not([hidden]) { display: flex; align-items: center; gap: 8px; padding: 3px 8px; }
+.spark__head { flex-direction: column; margin: 0; min-width: 0; }
+.spark__bars { flex: 1 0 100px; }
+.spark__meta { white-space: normal; }
+.news-tools { display: flex; flex-wrap: wrap; }
+.news-tools details { flex: 1 1 auto; min-width: 0; padding: 0 6px; }
+.news-tools details[open] { flex-basis: 100%; }
+.news-tools details > summary { padding: 4px 0; font-size: 12px; }
+.news-tools .action-desk__head { display: list-item; }
+@media (min-width: 921px) {
+  .dash__right .news { flex-basis: 44%; }
+  #sourceChips { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
 }

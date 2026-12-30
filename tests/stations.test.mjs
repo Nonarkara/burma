@@ -275,3 +275,26 @@ test('a language switch re-renders the media rows', () => {
   assert.match(chromeJs, /pirch:lang/, 'the language switch does not announce itself');
   assert.match(dashboardJs, /addEventListener\('pirch:lang'/, 'the media panel does not re-render on a language switch');
 });
+
+test('empty and error responses cannot light a live badge', async t => {
+  const mod = await loadFunction('empty-stream');
+  t.mock.method(globalThis, 'fetch', async url => url.includes('youtube.com')
+    ? fakeResponse({ ctype: 'text/html', text: '<html><title>Just a moment...</title></html>' })
+    : fakeResponse({ ctype: 'audio/mpeg', text: '' }));
+  const { radio, tv } = await (await mod.onRequestGet()).json();
+  assert.equal(radio.find(s => s.id === 'cherry-fm').playable, false);
+  assert.equal(tv.find(s => s.id === 'dvb').playable, false);
+  assert.equal(tv.find(s => s.id === 'channelk').status, 'down');
+});
+
+test('portal cards link out and only direct streams can start a watch session', () => {
+  for (const entry of MEDIA_CATALOG) {
+    assert.match(entry.url || entry.watch, /^https:\/\//);
+    if (entry.status === 'portal') assert.doesNotMatch(entry.watch, /facebook\.com/);
+  }
+  for (const id of ['channelk', '5plus', 'channel9', 'irrawaddy', 'khitthit', 'mizzima', 'fortune', 'vom']) {
+    assert.match(MEDIA_CATALOG.find(s => s.id === id).watch, /^https:\/\/www\.youtube\.com\/(channel\/UC|@)/);
+  }
+  assert.doesNotMatch(dashboardJs, /Watch Live Stream ↗/);
+  assert.match(dashboardJs, /if \(playable\) \{[^]*?share\.className = 'tv-card__watch-together'/);
+});

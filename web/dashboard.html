@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pirchchat — Dashboard</title>
 <meta name="description" content="A Burmese-language community in Thailand. Public rooms, mutual support, source-linked opportunities, RSS headlines and a world map.">
-<link rel="stylesheet" href="dashboard.css?v=7eb007944c">
+<link rel="stylesheet" href="dashboard.css?v=47749c8faa">
 <link rel="stylesheet" href="watch-stage.css?v=f4f9df8a69">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -116,8 +116,8 @@
             <button type="button" class="tvpanel__filter-btn" data-tv-filter="asean" data-en="ASEAN" data-my="အာဆီယံ">ASEAN</button>
           </span>
           <span class="mediapanel__spacer"></span>
-          <button type="button" class="mediapanel__mute-all" id="tvpanelMuteAll" title="Mute all">Mute all</button>
-          <button type="button" class="mediapanel__unmute-all" id="tvpanelUnmuteAll" title="Unmute all">Unmute all</button>
+          <button type="button" class="mediapanel__mute-all" id="tvpanelMuteAll" data-en="Mute all" data-my="အသံပိတ်ရန်">Mute all</button>
+          <button type="button" class="mediapanel__unmute-all" id="tvpanelUnmuteAll" data-en="Unmute all" data-my="အသံဖွင့်ရန်">Unmute all</button>
         </header>
 
         <div class="mediapanel__pane" id="tvPane" role="tabpanel">
@@ -182,11 +182,6 @@
       </nav>
       <div class="chipbar" id="sourceChips" role="toolbar" aria-label="Filter by source"></div>
       <div class="news__body">
-      <details class="news-provenance">
-        <summary><span data-en="Source availability" data-my="ရင်းမြစ် ရရှိနိုင်မှု">ရင်းမြစ် ရရှိနိုင်မှု</span> · <span id="newsSourceStatus">—</span></summary>
-        <p data-en="Feed reachability and newest publication date. A reachable source is not independent fact-checking." data-my="ရင်းမြစ် ရရှိမှုနှင့် နောက်ဆုံးထုတ်ဝေရက် ဖြစ်သည်။ ရင်းမြစ် ရရှိခြင်းသည် သီးခြားအချက်အလက် အတည်ပြုခြင်း မဟုတ်ပါ။">ရင်းမြစ် ရရှိမှုနှင့် နောက်ဆုံးထုတ်ဝေရက် ဖြစ်သည်။ ရင်းမြစ် ရရှိခြင်းသည် သီးခြားအချက်အလက် အတည်ပြုခြင်း မဟုတ်ပါ။</p>
-        <ul id="newsSourceList"></ul>
-      </details>
       <section class="spark" id="sparkWire" hidden aria-label="Myanmar media volume trend">
         <header class="spark__head">
           <strong data-en="Media volume — Myanmar coverage" data-my="မြန်မာ သတင်း အဆက်အသွယ် ပမာဏ">Media volume — Myanmar coverage</strong>
@@ -194,13 +189,20 @@
         </header>
         <div class="spark__bars" id="sparkBars"></div>
       </section>
+      <div class="news-tools">
+      <details class="news-provenance">
+        <summary><span data-en="Source availability" data-my="ရင်းမြစ် ရရှိနိုင်မှု">ရင်းမြစ် ရရှိနိုင်မှု</span> · <span id="newsSourceStatus">—</span></summary>
+        <p data-en="Feed reachability and newest publication date. A reachable source is not independent fact-checking." data-my="ရင်းမြစ် ရရှိမှုနှင့် နောက်ဆုံးထုတ်ဝေရက် ဖြစ်သည်။ ရင်းမြစ် ရရှိခြင်းသည် သီးခြားအချက်အလက် အတည်ပြုခြင်း မဟုတ်ပါ။">ရင်းမြစ် ရရှိမှုနှင့် နောက်ဆုံးထုတ်ဝေရက် ဖြစ်သည်။ ရင်းမြစ် ရရှိခြင်းသည် သီးခြားအချက်အလက် အတည်ပြုခြင်း မဟုတ်ပါ။</p>
+        <ul id="newsSourceList"></ul>
+      </details>
       <details class="action-desk" aria-label="Community opportunities and source checks">
-        <summary class="action-desk__head"><strong data-en="Learning, opportunities and source checks" data-my="သင်ယူမှု၊ အခွင့်အလမ်းနှင့် ရင်းမြစ်စစ်ဆေးချက်">သင်ယူမှု၊ အခွင့်အလမ်းနှင့် ရင်းမြစ်စစ်ဆေးချက်</strong></summary>
+        <summary class="action-desk__head"><strong data-en="Learning and source checks" data-my="သင်ယူမှုနှင့် ရင်းမြစ်စစ်ဆေးချက်">သင်ယူမှုနှင့် ရင်းမြစ်စစ်ဆေးချက်</strong></summary>
         <div class="chipbar" id="deskChips" role="toolbar" aria-label="Filter action desk">
           <button type="button" class="chip chip--active" data-desk="all" data-en="All" data-my="အားလုံး">All</button><button type="button" class="chip" data-desk="action" data-en="Action briefs" data-my="လုပ်ငန်းစာ">Action briefs</button><button type="button" class="chip" data-desk="signal" data-en="Signal vs rumor" data-my="အချက်ပြ · သံသယ">Signal vs rumor</button><button type="button" class="chip" data-desk="opportunity" data-en="Learning · opportunities" data-my="သင်ယူမှု · အခွင့်အလမ်း">Learning · opportunities</button>
         </div>
         <div id="actionDeskList" class="action-desk__list"></div>
       </details>
+      </div>
       <p class="news-provenance" data-en="Publisher RSS · not independently verified. Map locations are inferred. Check the original source before making decisions." data-my="သတင်းဌာန၏ RSS ဖြစ်သည်။ သီးခြားအတည်မပြုရသေးပါ။ မြေပုံနေရာများကို ခန့်မှန်းထားသည်။ ဆုံးဖြတ်ချက် မချမီ မူရင်းရင်းမြစ်ကို စစ်ဆေးပါ။">သတင်းဌာန၏ RSS ဖြစ်သည်။ သီးခြားအတည်မပြုရသေးပါ။ မြေပုံနေရာများကို ခန့်မှန်းထားသည်။ ဆုံးဖြတ်ချက် မချမီ မူရင်းရင်းမြစ်ကို စစ်ဆေးပါ။</p>
       <div class="news__list" id="newsList" aria-live="polite" aria-label="News examples"></div>
       </div>
@@ -394,7 +396,7 @@
 <script src="data/opportunity-safety.js?v=c866f89274"></script>
 <script src="data/area-geometry.js?v=53ba93b404"></script>
 <script src="data/diaspora-places.js?v=67499ae065"></script>
-<script src="dashboard.js?v=301ccfab7a"></script>
+<script src="dashboard.js?v=e97686d4e3"></script>
 <script src="chat-client.js?v=a987a1f0f2"></script>
 <script src="chrome.js?v=2a8d4fa0ce"></script>
 <script src="quest.js?v=9dc0f30b0a"></script>

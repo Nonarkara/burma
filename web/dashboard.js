@@ -103,6 +103,10 @@ let tvMarkers = [];
 const STATIONS_API = '/api/stations';
 let mediaCatalogue = null;
 
+function mediaText(en, my) {
+  return window.__pirchLang === 'en' ? en : my;
+}
+
 function mediaLabel(s, field) {
   const myKey = field + 'My';
   const en = s[field] || '';
@@ -130,7 +134,7 @@ async function loadMediaCatalogue() {
     buildTvPanel();
     renderRadio(data);
     radioStations = (data.radio || [])
-      .filter((s) => s.url)
+      .filter((s) => s.playable && s.url)
       .map((s) => ({
         id: s.id,
         name: s.name,
@@ -184,12 +188,12 @@ function renderRadioList(stations) {
     // never the edge probe alone: some hosts refuse datacentre ranges and
     // still play fine from a home connection (Cherry FM is the known case).
     const playable = Boolean(s.playable && s.url);
-    const statusClass = s.status === 'live' ? 'radio__status--live'
-      : (s.status === 'portal' ? 'radio__status--portal' : 'radio__status--down');
-    const statusText = s.status === 'live' ? 'LIVE'
-      : (s.status === 'portal' ? 'PORTAL' : (s.status || 'UNKNOWN').toUpperCase());
-    const edgeTag = (s.status === 'live' && s.edgeProbe && s.edgeProbe !== 'live')
-      ? ' · EDGE ' + s.edgeProbe.toUpperCase() : '';
+    const confirmed = s.edgeProbe === 'live';
+    const statusClass = confirmed ? 'radio__status--live' :
+      (playable || s.edgeProbe === 'portal' ? 'radio__status--portal' : 'radio__status--down');
+    const statusText = confirmed ? mediaText('LIVE', 'တိုက်ရိုက်') :
+      playable ? mediaText('Try audio', 'စမ်းနားထောင်ရန်') :
+      s.edgeProbe === 'portal' ? mediaText('Website', 'ဝက်ဘ်ဆိုက်') : mediaText('Unconfirmed', 'မသေချာပါ');
 
     const nameHtml = s.watch
       ? '<a href="' + escapeHtml(s.watch) + '" target="_blank" rel="noopener">' + escapeHtml(mediaLabel(s, 'name')) + '</a>'
@@ -197,14 +201,15 @@ function renderRadioList(stations) {
 
     row.title = s.note || '';
     row.innerHTML =
-      '<button type="button" class="radio__play" data-radio-play="' + escapeHtml(s.id) + '"' +
-      (playable ? '' : ' disabled title="No public stream — open the broadcaster page instead"') + '>' +
-      (playable ? '▶' : '↗') + '</button>' +
+      (playable ? '<button type="button" class="radio__play" aria-label="' + escapeHtml(mediaLabel(s, 'name')) +
+        '" data-radio-play="' + escapeHtml(s.id) + '">▶</button>' :
+        s.watch ? '<a class="radio__play" target="_blank" rel="noopener noreferrer" aria-label="' +
+          escapeHtml(mediaLabel(s, 'name')) + '" href="' + escapeHtml(s.watch) + '">↗</a>' : '') +
       '<span class="radio__name">' + nameHtml + '</span>' +
       '<span class="radio__place">' + escapeHtml(mediaLabel(s, 'place')) + '</span>' +
       '<span class="radio__genre">' + escapeHtml(mediaLabel(s, 'genre')) + '</span>' +
       '<span class="radio__spacer"></span>' +
-      '<span class="radio__status ' + statusClass + '">' + escapeHtml(statusText + edgeTag + ' · ' + (s.checked || '')) + '</span>';
+      '<span class="radio__status ' + statusClass + '">' + escapeHtml(statusText) + '</span>';
 
     list.appendChild(row);
   });
@@ -224,44 +229,25 @@ function renderRadio(data) {
   renderRadioNote(data);
 }
 
-// The eight broadcasters that did not answer are named, but not in a
-// paragraph below the panel: prose there cost 58 px of a 202 px dock at
-// desktop width and more than a third of it on a phone, and it pushed the
-// stations the reader came to play out of view. They scroll with the list
-// instead. The reading order stays: what plays, then what did not.
+// Unverified legacy names are kept for transparency, without dead links.
 function renderRadioGap(data) {
   const list = document.getElementById('radioList');
-  if (!list) return;
-  const missing = (data && data.unreachable) || [];
-  if (!missing.length) return;
-  const checked = ((data && data.checkedAt) || '').slice(0, 10) || '—';
+  const missing = data.unreachable || [];
+  if (!list || !missing.length) return;
   const group = document.createElement('div');
   group.className = 'radio__gap';
-  group.innerHTML =
-    '<p class="radio__gaphead">Not reachable from our edge probe · ' + escapeHtml(checked) +
-      ' — try the link before concluding it is gone.</p>' +
-    missing.map((m) => {
-      const host = m.home
-        ? '<a href="' + escapeHtml(m.home) + '" target="_blank" rel="noopener">' + escapeHtml(m.host || m.name) + ' ↗</a>'
-        : escapeHtml(m.host || '');
-      return '<div class="radio__gaprow">' +
-        '<span class="radio__gapname">' + escapeHtml(m.name) + '</span>' +
-        '<span class="radio__gaphost">' + host + '</span>' +
-      '</div>';
-    }).join('');
+  group.innerHTML = '<p class="radio__gaphead">' +
+    mediaText('No verified direct stream', 'အတည်ပြုထားသော တိုက်ရိုက်ထုတ်လွှင့်မှု မရှိပါ') + '</p>' +
+    missing.map(m => '<div class="radio__gaprow">' + escapeHtml(m.name) + '</div>').join('');
   list.appendChild(group);
 }
 
 function renderRadioNote(data) {
   const note = document.getElementById('radioNote');
   if (!note) return;
-  const missing = data.unreachable || [];
-  const checked = (data.checkedAt || '').slice(0, 10);
-  if (!missing.length) {
-    note.textContent = 'Every station above answered a live probe on ' + (checked || '—') + '.';
-    return;
-  }
-  note.textContent = missing.length + ' hosts inside Myanmar did not answer on ' + (checked || '—') + ' — named below.';
+  const live = data.radio.filter(s => s.edgeProbe === 'live').length;
+  note.textContent = mediaText(live + ' radio streams confirmed', 'ရေဒီယို ' + live + ' ခု အတည်ပြုပြီး') +
+    ' · ' + data.checkedAt.slice(0, 10);
 }
 
 function playStation(s, btn) {
@@ -285,12 +271,23 @@ function playStation(s, btn) {
     mediaLabel(s, 'genre'),
     s.codec,
     s.bitrate ? s.bitrate + 'kbps' : '',
-    s.status === 'live' ? 'live ' + (s.checked || '') : '',
+    s.edgeProbe === 'live' ? s.checked : '',
   ].filter(Boolean).join(' · ');
 
   audio.src = s.url;
-  audio.play().catch(() => {
-    meta.textContent = 'Browser blocked playback — press play on the controls below.';
+  audio.play().catch((error) => {
+    if (error.name === 'AbortError' || audio.src !== s.url) return;
+    meta.textContent = error.name === 'NotAllowedError'
+      ? mediaText('Press play below.', 'အောက်ရှိ ဖွင့်ရန်ခလုတ်ကို နှိပ်ပါ။')
+      : mediaText('Audio unavailable on this network.', 'ဤကွန်ရက်တွင် နားထောင်၍ မရပါ။');
+    if (s.watch || s.homepage) {
+      const link = document.createElement('a');
+      link.href = s.watch || s.homepage;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = mediaText('Open channel', 'ချန်နယ်ဖွင့်ရန်');
+      meta.append(' ', link);
+    }
   });
 
   document.querySelectorAll('.radio__play').forEach((b) => b.classList.remove('is-playing'));
@@ -478,7 +475,7 @@ function buildTvPanel() {
 
     // Mixed content: an http:// stream never plays on an https page. Render
     // it as a watch card instead of a dead player.
-    const playable = ch.url && !(httpsPage && ch.url.startsWith('http:'));
+    const playable = ch.playable && ch.url && !(httpsPage && ch.url.startsWith('http:'));
 
     if (playable) {
       const lazy = isSmall && attached >= 3;
@@ -487,8 +484,8 @@ function buildTvPanel() {
         '<header class="tv-card__bar">' +
           '<span class="dot dot--muted" aria-hidden="true"></span>' +
           '<span class="tv-card__name" title="' + escapeHtml(ch.name + ' · ' + (ch.note || '')) + '">' + escapeHtml(mediaLabel(ch, 'name')) + '</span>' +
-          '<span class="tv-card__probe" title="' + escapeHtml('Probe result: ' + (ch.statusDetail || ch.status || 'unknown') + ' · checked ' + (ch.checked || '—')) + '">' +
-            escapeHtml((ch.status === 'live' ? 'LIVE ' : (ch.status || '').toUpperCase() + ' ') + (ch.checked || '')) +
+          '<span class="tv-card__probe" title="' + escapeHtml('Probe result: ' + (ch.edgeDetail || ch.status || 'unknown') + ' · checked ' + (ch.checked || '—')) + '">' +
+            escapeHtml(ch.edgeProbe === 'live' ? mediaText('LIVE', 'တိုက်ရိုက်') : mediaText('Try', 'စမ်းရန်')) +
           '</span>' +
           '<button type="button" class="tv-card__mute" data-mute-for="' + escapeHtml(ch.id) + '">Unmute</button>' +
         '</header>' +
@@ -499,6 +496,12 @@ function buildTvPanel() {
       row.appendChild(card);
 
       const video = card.querySelector('video');
+      const share = document.createElement('button');
+      share.type = 'button';
+      share.className = 'tv-card__watch-together';
+      share.dataset.room = ch.id;
+      share.textContent = mediaText('Watch together', 'အတူကြည့်ရန်');
+      card.appendChild(share);
       const fb = card.querySelector('.tv-card__fallback');
       const muteBtn = card.querySelector('.tv-card__mute');
 
@@ -571,16 +574,19 @@ function buildTvPanel() {
         });
       }
     } else {
+      const confirmed = ch.edgeProbe === 'portal';
+      const label = confirmed && ch.noteMy ? mediaLabel(ch, 'note') :
+        mediaText('Open channel', 'ချန်နယ်ဖွင့်ရန်');
       card.innerHTML =
         '<header class="tv-card__bar">' +
-          '<span class="dot dot--live" aria-hidden="true"></span>' +
+          '<span class="dot dot--muted" aria-hidden="true"></span>' +
           '<span class="tv-card__name">' + escapeHtml(mediaLabel(ch, 'name')) + '</span>' +
-          '<span class="tv-card__tag" style="font-size:9px;color:var(--ink-muted)">PORTAL</span>' +
         '</header>' +
         '<div class="tv-card__watch">' +
-          '<p>' + escapeHtml(ch.note) + '</p>' +
-          '<a class="tv-card__go" href="' + escapeHtml(ch.watch) + '" target="_blank" rel="noopener">Watch Live Stream ↗</a>' +
-          '<button type="button" class="tv-card__watch-together" data-room="' + escapeHtml(ch.id) + '" title="Watch together with this room">Watch together</button>' +
+          '<p>' + (confirmed ? escapeHtml(new URL(ch.watch).hostname) :
+            mediaText('Access unconfirmed', 'ဝင်ရောက်နိုင်မှု မသေချာပါ')) + '</p>' +
+          '<a class="tv-card__go" href="' + escapeHtml(ch.watch) +
+          '" target="_blank" rel="noopener noreferrer">' + escapeHtml(label) + ' ↗</a>' +
         '</div>';
       row.appendChild(card);
     }
@@ -1605,9 +1611,19 @@ async function loadTrends() {
     if (!res.ok) throw new Error('trends http ' + res.status);
     const j = await res.json();
     if (!j.ok || !j.series || !j.series.length) throw new Error('no series');
+    const title = el.querySelector('strong');
+    const events = j.kind === 'events';
+    title.dataset.en = events ? 'Myanmar share of event articles (%)' : 'Myanmar share of news (%)';
+    title.dataset.my = events ? 'မြန်မာ့ဖြစ်ရပ် သတင်းအချိုး (%)' : 'မြန်မာသတင်း အချိုး (%)';
+    title.textContent = mediaText(title.dataset.en, title.dataset.my);
+    el.setAttribute('aria-label', title.textContent);
     renderSpark(j.series);
     const meta = $('#sparkMeta');
-    if (meta) meta.textContent = 'GDELT · ' + j.spanDays + ' days · updated ' + timeNow();
+    if (meta) {
+      meta.dataset.en = 'GDELT · ' + (j.stale ? 'Last available ' : '') + j.through;
+      meta.dataset.my = 'GDELT · ' + (j.stale ? 'နောက်ဆုံးရက် ' : '') + j.through;
+      meta.textContent = mediaText(meta.dataset.en, meta.dataset.my);
+    }
     el.hidden = false;
   } catch (e) {
     if (el) el.hidden = true; // honest absence — no fake trend
@@ -1625,7 +1641,7 @@ function renderSpark(series) {
     const h = Math.max(1.5, (d.value / max) * (H - 2));
     const x = (i * (100 / n)).toFixed(2);
     const w = Math.max(0.6, (100 / n) - 0.8).toFixed(2);
-    svg += '<rect x="' + x + '" y="' + (H - h).toFixed(2) + '" width="' + w + '" height="' + h.toFixed(2) + '" fill="#d4a017"><title>' + escapeHtml(d.date + ' · ' + d.value.toFixed(3)) + '</title></rect>';
+    svg += '<rect x="' + x + '" y="' + (H - h).toFixed(2) + '" width="' + w + '" height="' + h.toFixed(2) + '" fill="#d4a017"><title>' + escapeHtml(d.date + ' · ' + d.value.toFixed(3) + '%') + '</title></rect>';
   });
   svg += '</svg>';
   el.innerHTML = svg;

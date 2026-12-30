@@ -57,8 +57,9 @@ async function readHead(res) {
     while (total < MAX_BYTES) {
       const { done, value } = await reader.read();
       if (done) break;
-      chunks.push(value);
-      total += value.length;
+      const part = value.subarray(0, MAX_BYTES - total);
+      chunks.push(part);
+      total += part.length;
     }
   } finally {
     try { await reader.cancel(); } catch (e) {}
@@ -94,19 +95,17 @@ async function probeStream(url) {
     if (res.status >= 400) {
       return { status: 'down', detail: 'host answered ' + res.status };
     }
-    if (head.includes('#EXTM3U')) {
+    if (!bytes.length) return { status: 'down', detail: 'empty response' };
+    if (head.trimStart().startsWith('#EXTM3U')) {
       return { status: 'live', detail: 'HLS manifest' };
-    }
-    if (/audio|mpegurl|octet-stream/.test(ctype)) {
-      return { status: 'live', detail: ctype.split(';')[0] };
     }
     if (/text\/html/.test(ctype) || head.trimStart().startsWith('<')) {
       return { status: 'down', detail: 'returned a web page, not a stream' };
     }
-    if (bytes.length > 0) {
-      return { status: 'live', detail: ctype || 'stream' };
+    if (!url.endsWith('.m3u8') && /^audio\/(mpeg|mp3|aac|aacp|ogg|flac)/.test(ctype)) {
+      return { status: 'live', detail: ctype.split(';')[0] };
     }
-    return { status: 'down', detail: 'empty response' };
+    return { status: 'down', detail: 'unexpected media format' };
   } catch (e) {
     const aborted = e && e.name === 'AbortError';
     return { status: 'unreachable', detail: aborted ? 'no answer in 4.5s' : 'connection failed' };
@@ -130,7 +129,7 @@ async function probePage(url) {
         'accept': 'text/html,*/*',
       },
     });
-    await readHead(res);
+    const bytes = await readHead(res);
     if (res.status === 401 || res.status === 403) {
       // The page exists but refuses a bot. It may still open in a browser.
       return { status: 'blocked', detail: 'site answered ' + res.status + ' to our probe' };
@@ -140,6 +139,11 @@ async function probePage(url) {
     }
     if (res.status >= 400) {
       return { status: 'down', detail: 'site answered ' + res.status };
+    }
+    const head = new TextDecoder().decode(bytes);
+    if (!/<(?:!doctype html|html|head|body)\b/i.test(head) ||
+        /<title>\s*(?:just a moment|access denied|404 not found)/i.test(head)) {
+      return { status: 'down', detail: 'no usable broadcaster page' };
     }
     return { status: 'portal', detail: 'site answered ' + res.status };
   } catch (e) {
@@ -168,6 +172,11 @@ async function measure(entry) {
     if (p.status === 'live') {
       out.status = 'live';
       out.note = 'Confirmed by the edge probe just now.';
+      out.checked = new Date().toISOString().slice(0, 10);
+    } else if (p.status === 'down') {
+      out.playable = false;
+      out.status = 'down';
+      out.note = p.detail;
     } else if (entry.status === 'live') {
       // The recorded verdict stands: the stream was heard from a home
       // connection. The edge result is reported, not substituted.
@@ -181,12 +190,13 @@ async function measure(entry) {
     const p = await probePage(entry.watch);
     out.edgeProbe = p.status;
     out.edgeDetail = p.detail;
-    if (entry.status === 'portal') {
+    if (p.status === 'portal') {
       out.status = 'portal';
+      out.checked = new Date().toISOString().slice(0, 10);
       out.note = entry.note || ('Open the broadcaster page to watch — ' + p.detail + '.');
     } else {
       out.status = p.status;
-      out.note = EDGE_NOTE[p.status] || (p.detail + '.');
+      out.note = p.detail;
     }
   } else {
     out.status = 'unreachable';
