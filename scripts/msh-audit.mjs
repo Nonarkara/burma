@@ -82,6 +82,14 @@ const MEASURE = String.raw`(async () => {
 
   // Geometry failures: horizontal overflow, clipped text, tiny tap targets.
   const failures = [];
+  const stage = document.getElementById('watchStage');
+  if (stage) {
+    const bounds = stage.getBoundingClientRect();
+    out.watchStage = { hidden: stage.hidden, width: bounds.width, height: bounds.height };
+    if (stage.hidden && bounds.width && bounds.height) {
+      failures.push({ kind: 'hidden-player-occupies-screen', ...out.watchStage });
+    }
+  }
   const inlineLinks = [];
   const docW = document.documentElement.scrollWidth;
   if (docW > vw + 1) failures.push({ kind: 'page-overflow-x', detail: 'scrollWidth ' + docW + ' > ' + vw });

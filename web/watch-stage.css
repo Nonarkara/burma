@@ -24,6 +24,8 @@
   border-radius: 0;
 }
 
+.watch-stage[hidden] { display: none; }
+
 .watch-stage__bar {
   position: absolute;
   top: 0; left: 0; right: 0;

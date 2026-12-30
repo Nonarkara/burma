@@ -138,3 +138,8 @@ test('the stage ships in both languages', () => {
     assert.ok(/data-my="[^"]*[က-႟]/.test(line), sel + ' has no Burmese text');
   }
 });
+
+test('the full-screen watch player stays hidden until the room starts watching', () => {
+  assert.match(read('web/dashboard.html'), /<section[^>]+id="watchStage"[^>]+\bhidden\b/);
+  assert.match(read('web/watch-stage.css'), /\.watch-stage\[hidden\]\s*\{\s*display:\s*none\s*;/);
+});
