@@ -1,0 +1,26 @@
+// Keep the trend refresh separate from the digest's public room post.
+import chat from './index.js';
+import { KEY, refresh } from './gdelt.js';
+import seed from '../../functions/data/trends-seed.js';
+export { ChatRoomDO, RateLimiterDO } from './index.js';
+
+export default {
+  async scheduled(controller, env, ctx) {
+    if (controller.cron === '0 23 * * *') return chat.scheduled(controller, env, ctx);
+    if (controller.cron === '25 5,11,17,23 * * *') {
+      ctx.waitUntil(refresh(env.UPLOADS, seed).then(result => console.log('[trends]', result)));
+    }
+  },
+  async fetch(request, env, ctx) {
+    if (request.method !== 'GET' || new URL(request.url).pathname !== '/api/trends')
+      return chat.fetch(request, env, ctx);
+    try {
+      const data = await env.UPLOADS.get(KEY);
+      return Response.json(data ? await data.json() : { archive: seed }, {
+        headers: { 'cache-control': 'public, max-age=300' },
+      });
+    } catch {
+      return Response.json({ archive: seed, storageUnavailable: true });
+    }
+  },
+};
