@@ -79,7 +79,8 @@ function publicWatchUrl(value) {
   try {
     const u = new URL(value);
     if (u.protocol !== 'https:' || u.username || u.password || u.href.length > 2048) throw new Error();
-    if (!WATCH_HOSTS.has(u.hostname)) throw new Error();
+    const broadcast = /^https:\/\/mrtvott\.com\/cache\/MRTV-(HD|NEWS-HD|Ent-HD|HLUTTAW|FARMER|NRC-HD|SPORT)\/master\.m3u8$/.test(u.href);
+    if (!WATCH_HOSTS.has(u.hostname) && !broadcast) throw new Error();
     return u.href;
   } catch { throw Object.assign(new Error('invalid_watch_url'), { status: 400 }); }
 }

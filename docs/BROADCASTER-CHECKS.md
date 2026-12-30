@@ -1,8 +1,12 @@
 # Broadcaster checks, 2026-12-30
 
-On a fresh catalogue request, [the stations API](https://burma.nonarkara.org/api/stations) checks the [Myanmar Radio Browser index](https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/MM) and [Myanmar IPTV listings](https://iptv-org.github.io/iptv/countries/mm.m3u) alongside the active catalogue. Results cache for 30 minutes. No visitor needs to contact a directory.
+The five-minute Cloudflare Worker trigger checks the last run time in R2. Once 30 minutes have passed it reads the [Myanmar Radio Browser index](https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/MM) and [Myanmar IPTV listings](https://iptv-org.github.io/iptv/countries/mm.m3u). No visitor or Studio session is needed. The [saved result](https://pirchchat-chat.drnon.workers.dev/api/broadcast-checks) contains trigger and completion times, listing counts and probe counts. A null listing count means that directory failed. Zero means no matching HTTPS listing.
 
-The directory field counts matching HTTPS listings by name. A zero means no match and null means that index did not answer successfully. Directory results never set a live badge or pass third-party addresses to a player. A listed feed can still be unreachable or belong to a different broadcaster.
+[The catalogue](https://burma.nonarkara.org/api/stations) reads the saved result, with a one-minute browser cache. It enables at most one feed per lead and removes the gap row on success. The next failed check withdraws that player. Results expire after an hour even if the Worker stops.
+
+Radio requires an exact Myanmar directory match with a successful directory check, a station-specific HTTPS host, no redirect, an audio response to HEAD and no conflicting station name. Only two eligible radio URLs per station are tested per run. TV checks seven fixed public MRTV playlist locations independently of the directory. A live-format HLS playlist and reachable segment headers must support browser cross-origin access. Checks do not play audio or download segments. Unknown hosts and HTTP-only streams remain excluded.
+
+## Initial evidence
 
 | Historical lead | Evidence from Studio |
 | --- | --- |

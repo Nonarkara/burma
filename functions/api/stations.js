@@ -29,7 +29,7 @@
 
 import { MEDIA_CATALOG, UNREACHABLE_ORIGINS } from '../data/stations.js';
 
-import { checkListings } from '../data/station-listings.js';
+import { enabledStations } from '../data/broadcast-policy.js';
 
 const CACHE_MS = 30 * 60 * 1000;
 const PROBE_TIMEOUT_MS = 4500;
@@ -43,7 +43,7 @@ function json(payload, status = 200) {
     status,
     headers: {
       'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'public, max-age=1800',
+      'cache-control': 'public, max-age=60',
     },
   });
 }
@@ -209,15 +209,11 @@ async function measure(entry) {
 }
 
 async function buildCatalogue() {
-  const [measured, directory] = await Promise.all([
-    Promise.all(MEDIA_CATALOG.map(measure)),
-    checkListings(UNREACHABLE_ORIGINS),
-  ]);
+  const measured = await Promise.all(MEDIA_CATALOG.map(measure));
   return {
     ok: true,
     checkedAt: new Date().toISOString(),
     source: 'measured',
-    directory,
     radio: measured.filter((m) => m.kind === 'radio'),
     tv: measured.filter((m) => m.kind === 'tv'),
     unreachable: UNREACHABLE_ORIGINS,
@@ -225,16 +221,37 @@ async function buildCatalogue() {
   };
 }
 
+async function readChecks() {
+  try {
+    const res = await fetch('https://pirchchat-chat.drnon.workers.dev/api/broadcast-checks', {
+      signal: AbortSignal.timeout(2500), redirect: 'manual',
+    });
+    if (res.ok) return await res.json();
+  } catch { /* Retain the measured catalogue if R2 cannot be reached. */ }
+  return null;
+}
+
 export async function onRequestGet() {
   const now = Date.now();
-  if (cached && now - cachedAt < CACHE_MS) {
-    return json(cached);
-  }
   try {
-    const result = await buildCatalogue();
-    cached = result;
-    cachedAt = now;
-    return json(result);
+    const [base, checks] = await Promise.all([
+      cached && now - cachedAt < CACHE_MS ? cached : buildCatalogue(), readChecks(),
+    ]);
+    if (base !== cached) {
+      cached = base;
+      cachedAt = now;
+    }
+    const added = enabledStations(checks, Date.now());
+    return json({
+      ...base,
+      directory: checks?.directory || [],
+      scheduledAt: checks?.triggeredAt || null,
+      completedAt: checks?.completedAt || null,
+      radio: base.radio.concat(added.filter(s => s.kind === 'radio')),
+      tv: base.tv.concat(added.filter(s => s.kind === 'tv')),
+      count: base.count + added.length,
+      unreachable: base.unreachable.filter(u => !added.some(s => s.lead === u.name)),
+    });
   } catch (e) {
     // The probe failed wholesale. Return the last recorded catalogue truth
     // rather than an empty panel or an invented one.

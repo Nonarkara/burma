@@ -1,5 +1,5 @@
-// Directory metadata is untrusted. Count listings only. Never fetch, publish
-// or play a URL supplied by an index, even if it reports a successful check.
+// Directory metadata is untrusted. Count listings only. Only the scheduled Worker
+// can test candidates after applying the separate station host policy.
 const radio = 'https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/MM';
 const tv = 'https://iptv-org.github.io/iptv/countries/mm.m3u';
 const aliases = {
@@ -21,7 +21,7 @@ async function listings(index) {
       const rows = JSON.parse(text);
       if (!Array.isArray(rows) || !rows.length) return null;
       return rows.filter(r => r.countrycode === 'MM' && typeof r.name === 'string' &&
-        /^https:\/\//i.test(r.url_resolved || r.url)).map(r => normalize(r.name));
+        /^https:\/\//i.test(r.url_resolved || r.url)).map(r => ({ name: normalize(r.name), url: r.url_resolved || r.url, healthy: r.lastcheckok === 1 }));
     }
     if (!text.startsWith('#EXTM3U') || !text.includes('#EXTINF:')) return null;
     return Array.from(text.matchAll(/^#EXTINF:.*?,([^\r\n]+)\r?\nhttps:\/\//gm),
@@ -29,11 +29,13 @@ async function listings(index) {
   } catch { return null; }
 }
 
-export async function checkListings(origins) {
+export async function checkListings(origins, candidates = null) {
   const [radioNames, tvNames] = await Promise.all([listings(radio), listings(tv)]);
   return origins.map(({ name }) => {
     const names = (aliases[name] || [name]).map(normalize);
     const count = rows => rows === null ? null : rows.filter(n => names.includes(n)).length;
-    return { name, radioListings: count(radioNames), tvListings: count(tvNames) };
+    const matches = radioNames?.filter(r => names.includes(r.name));
+    if (candidates && matches) candidates.set(name, matches.filter(r => r.healthy).map(r => r.url));
+    return { name, radioListings: matches?.length ?? null, tvListings: count(tvNames) };
   });
 }
