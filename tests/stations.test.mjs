@@ -302,8 +302,9 @@ test('portal cards link out and only direct streams can start a watch session', 
 test('six lead checks count HTTPS directory metadata without following any listing', async t => {
   const { checkListings } = await import('../functions/data/station-listings.js');
   const calls = [];
-  t.mock.method(globalThis, 'fetch', async url => {
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
     calls.push(url);
+    assert.equal(init.redirect, 'manual');
     return url.includes('radio-browser') ? Response.json([
       { name:'KBC Radio', countrycode:'KE', url:'https://example.org/' },
       { name:'Thazin FM', countrycode:'MM', url:'http://example.org/' },

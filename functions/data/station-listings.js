@@ -11,7 +11,7 @@ const normalize = name => name.toLowerCase().replace(/\s+/g, '');
 async function listings(index) {
   try {
     const res = await fetch(index, {
-      signal: AbortSignal.timeout(2500), redirect: 'error',
+      signal: AbortSignal.timeout(2500), redirect: 'manual',
       headers: { 'user-agent': 'Pirchchat/1.0 (+https://burma.nonarkara.org)' },
       cf: { cacheTtl: 1800, cacheEverything: true },
     });
