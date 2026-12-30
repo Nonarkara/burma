@@ -298,3 +298,29 @@ test('portal cards link out and only direct streams can start a watch session', 
   assert.doesNotMatch(dashboardJs, /Watch Live Stream ↗/);
   assert.match(dashboardJs, /if \(playable\) \{[^]*?share\.className = 'tv-card__watch-together'/);
 });
+
+test('six lead checks count HTTPS directory metadata without following any listing', async t => {
+  const { checkListings } = await import('../functions/data/station-listings.js');
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls.push(url);
+    return url.includes('radio-browser') ? Response.json([
+      { name:'KBC Radio', countrycode:'KE', url:'https://example.org/' },
+      { name:'Thazin FM', countrycode:'MM', url:'http://example.org/' },
+      { name:'Mizzima FM', countrycode:'MM', url:'https://example.org/' },
+    ]) : new Response('#EXTM3U\r\n#EXTINF:-1,MRTV Sports [Not 24/7]\r\nhttps://example.org/stream');
+  });
+  const checks = await checkListings(UNREACHABLE_ORIGINS);
+  assert.equal(calls.length, 2);
+  assert.equal(checks.length, 6);
+  assert.deepEqual(checks.map(x=>x.radioListings), [1,0,0,0,0,0]);
+  assert.deepEqual(checks.map(x=>x.tvListings), [0,0,0,0,0,1]);
+  assert.doesNotMatch(JSON.stringify(checks), /example.org/);
+});
+
+test('missing directories report unknown counts', async t => {
+  const { checkListings } = await import('../functions/data/station-listings.js');
+  t.mock.method(globalThis, 'fetch', async () => new Response('<html>blocked</html>'));
+  const checks = await checkListings(UNREACHABLE_ORIGINS);
+  assert.ok(checks.every(x=>x.radioListings === null && x.tvListings === null));
+});

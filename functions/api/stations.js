@@ -29,6 +29,8 @@
 
 import { MEDIA_CATALOG, UNREACHABLE_ORIGINS } from '../data/stations.js';
 
+import { checkListings } from '../data/station-listings.js';
+
 const CACHE_MS = 30 * 60 * 1000;
 const PROBE_TIMEOUT_MS = 4500;
 const MAX_BYTES = 2048;
@@ -207,11 +209,15 @@ async function measure(entry) {
 }
 
 async function buildCatalogue() {
-  const measured = await Promise.all(MEDIA_CATALOG.map(measure));
+  const [measured, directory] = await Promise.all([
+    Promise.all(MEDIA_CATALOG.map(measure)),
+    checkListings(UNREACHABLE_ORIGINS),
+  ]);
   return {
     ok: true,
     checkedAt: new Date().toISOString(),
     source: 'measured',
+    directory,
     radio: measured.filter((m) => m.kind === 'radio'),
     tv: measured.filter((m) => m.kind === 'tv'),
     unreachable: UNREACHABLE_ORIGINS,
