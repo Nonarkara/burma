@@ -1,7 +1,37 @@
 // Writes only to the isolated local Worker, never public rooms.
 import assert from 'node:assert/strict';
-import WebSocket from 'ws';
-const base='http://127.0.0.1:8797';
+import { endpoints } from '../scripts/local-web.mjs';
+const { pagesOrigin: pages, chatOrigin: base } = endpoints(true);
+const dashboard = await fetch(pages + '/dashboard');
+assert.equal(dashboard.status, 200);
+assert.match(await dashboard.text(), /chat-client\.js/);
+const policy = dashboard.headers.get('content-security-policy') || '';
+for (const directive of ['connect-src', 'img-src']) {
+  const rule = policy.split(';').find(value => value.trim().startsWith(directive));
+  assert.ok(rule?.includes(base), directive + ' must allow the local Worker');
+}
+const client = await (await fetch(pages + '/chat-client.js')).text();
+assert.ok(client.includes(base), 'dashboard must target the local Worker');
+const catalogue = await (await fetch(pages + '/api/quest/scenarios')).json();
+assert.equal(catalogue.scenarios.length, 10);
+for (const quest of catalogue.scenarios) {
+  const choice = quest.choices[0].id;
+  const now = new Date().toISOString();
+  const response = await fetch(pages + '/api/quest/' + quest.id + '/submit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      questId: quest.id, questVersion: quest.version, selectionPath: [choice],
+      startedAt: now, completedAt: now,
+    }),
+  });
+  assert.equal(response.status, 200, quest.id);
+  const result = await response.json();
+  assert.equal(result.choiceId, choice);
+  assert.ok(catalogue.traits.includes(result.dominantTrait));
+}
+console.log('PASS: dashboard and all ten server-scored quests');
+
 const room='listening-club';
 const url=base+'/api/rooms/'+room;
 async function subscriber(nick) {
@@ -21,7 +51,7 @@ try {
   const history=await (await fetch(url+'/history?limit=1')).json();assert.equal(history.messages.length,1);assert.equal(history.messages[0].id,ack.id);
   const other=await (await fetch(base+'/api/rooms/digest-today/history')).json();assert.ok(!other.messages.some(m=>m.id===ack.id));
   const empty=await fetch(url+'/message',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.equal(empty.status,400);
-  const site={Origin:'https://burma-a3k.pages.dev'};
+  const site={Origin:pages};
   const fd=new FormData();fd.append('file',new Blob(['<svg onload="alert(1)"></svg>'],{type:'image/svg+xml'}),'bad.svg');
   assert.equal((await fetch(base+'/api/upload',{method:'POST',headers:site,body:fd})).status,415);
   const image=new FormData();image.append('file',new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF9sAAAAASUVORK5CYII=','base64')],{type:'image/png'}),'local.png');
